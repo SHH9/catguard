@@ -23,8 +23,21 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 48000
-AUDIBLE_ROTATION_PROFILES = ("compressed_air", "feline_hiss", "sharp_psst", "modulated_hiss")
+SYNTH_VERSION = "2"
+AUDIBLE_ROTATION_PROFILES = (
+    "angry_cat_spit",
+    "air_canister_crack",
+    "sharp_clap_psst",
+    "metal_clatter",
+    "foil_crinkle",
+    "sharp_psst",
+)
 BUILTIN_PROFILES = (
+    "angry_cat_spit",
+    "air_canister_crack",
+    "sharp_clap_psst",
+    "metal_clatter",
+    "foil_crinkle",
     "compressed_air",
     "feline_hiss",
     "sharp_psst",
@@ -58,7 +71,7 @@ def _bandpass_fft(signal: np.ndarray, sr: int, low_hz: float, high_hz: float, ro
     return np.fft.irfft(spec * mask, n=n)
 
 
-def _write_wav(path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE, peak_scale: float = 0.94) -> None:
+def _write_wav(path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE, peak_scale: float = 0.96) -> None:
     peak = float(np.max(np.abs(samples))) or 1.0
     norm = np.clip(samples / peak * peak_scale, -1.0, 1.0)
     pcm = (norm * 32767.0).astype(np.int16)
@@ -70,12 +83,112 @@ def _write_wav(path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE, peak_scal
 
 
 def generate_hiss_wav(profile: str, output_path: Path, seed: int = 42) -> Path:
-    """Synthesize a realistic, humane cat-deterrent WAV file at 48 kHz."""
+    """Synthesize a high-impact, humane cat-deterrent WAV file at 48 kHz."""
     rng = np.random.default_rng(seed)
     sr = SAMPLE_RATE
-    peak_scale = 0.94
+    peak_scale = 0.96
 
-    if profile == "compressed_air":
+    if profile == "angry_cat_spit":
+        # Aggressive feline spit-hiss ("KHHHT-SSSSSH!"): sharp glottal plosive + raspy throat-modulated hiss
+        dur = 0.92
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        # Sharp "KH!" percussive consonant burst at t=0..0.06s
+        plosive = _bandpass_fft(rng.standard_normal(n), sr, 600.0, 2600.0) * np.exp(-t * 42.0) * 1.4
+        # Guttural throat rasp (55 Hz + 115 Hz amplitude modulation on mid-high formants)
+        rasp = 0.65 + 0.35 * np.sin(2.0 * np.pi * 55.0 * t + 0.6 * np.sin(2.0 * np.pi * 11.0 * t))
+        formant_a = _bandpass_fft(rng.standard_normal(n), sr, 1400.0, 3200.0)
+        formant_b = _bandpass_fft(rng.standard_normal(n), sr, 3400.0, 8200.0)
+        # Second sharp spit accent at t=0.09s followed by sustained aggressive hiss
+        spit_env = np.minimum(t / 0.008, 1.0) * np.exp(-np.maximum(0.0, t - 0.32) * 3.8)
+        accent = np.exp(-((t - 0.08) / 0.035) ** 2) * 0.9
+        sig = plosive + (formant_a * 0.85 * rasp + formant_b * 1.1) * (spit_env + accent)
+        # Mild soft-clipping adds biting harmonic edge on small speakers
+        sig = np.tanh(sig * 1.6)
+
+    elif profile == "air_canister_crack":
+        # Ssscat CO2 nozzle blast: instant metallic valve snap (<3 ms) + abrupt pressurized air jet
+        dur = 0.62
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        # Metallic nozzle valve click at t=0
+        valve_click = (
+            np.sin(2.0 * np.pi * 3800.0 * t) + 0.7 * np.sin(2.0 * np.pi * 6100.0 * t)
+        ) * np.exp(-t * 220.0) * 1.3
+        # Pressurized jet: punchy mid-high + intense upper hiss, cuts off sharply at 0.44 s like a solenoid closing
+        jet_mid = _bandpass_fft(rng.standard_normal(n), sr, 1800.0, 5500.0)
+        jet_hi = _bandpass_fft(rng.standard_normal(n), sr, 5000.0, 12500.0)
+        gate = np.where(t < 0.44, np.minimum(t / 0.003, 1.0), np.exp(-(t - 0.44) * 32.0))
+        sig = valve_click + (jet_mid * 0.8 + jet_hi * 1.2) * gate
+        sig = np.tanh(sig * 1.5)
+
+    elif profile == "sharp_clap_psst":
+        # Loud crisp hand clap followed immediately by a forceful human "TSSSST!"
+        dur = 0.88
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        # Crisp multi-layered clap transient at t=0.01s
+        clap_raw = _bandpass_fft(rng.standard_normal(n), sr, 750.0, 4600.0)
+        clap_env = (
+            np.exp(-np.maximum(0.0, t - 0.005) * 70.0) * (t >= 0.005)
+            + 0.7 * np.exp(-np.maximum(0.0, t - 0.018) * 55.0) * (t >= 0.018)
+        )
+        clap = clap_raw * clap_env * 1.8
+        # Sharp "T" dental attack + forceful "SSSST!" starting at t=0.14s
+        t_psst = t - 0.14
+        t_attack = _bandpass_fft(rng.standard_normal(n), sr, 3800.0, 11000.0) * np.exp(-np.maximum(0.0, t_psst) * 85.0) * (t_psst >= 0)
+        psst_body = _bandpass_fft(rng.standard_normal(n), sr, 2600.0, 9600.0)
+        psst_env = np.where(
+            t_psst >= 0.0,
+            np.minimum(t_psst / 0.012, 1.0) * np.exp(-np.maximum(0.0, t_psst - 0.24) * 5.2),
+            0.0,
+        )
+        sig = clap + t_attack * 1.3 + psst_body * psst_env * 1.1
+        sig = np.tanh(sig * 1.5)
+
+    elif profile == "metal_clatter":
+        # Classic "coin-can / keys shake" deterrent: staggered sharp inharmonic metallic clangs
+        dur = 0.78
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        sig = np.zeros(n, dtype=np.float64)
+        # 7 rapid staggered metallic strikes (keys / coins hitting a tin)
+        hit_times = (0.01, 0.065, 0.13, 0.20, 0.29, 0.39, 0.50)
+        base_modes = (2410.0, 3380.0, 4720.0, 6190.0, 8450.0, 10200.0)
+        for idx, ht in enumerate(hit_times):
+            dt = t - ht
+            active = dt >= 0.0
+            dt_pos = np.where(active, dt, 0.0)
+            amp = 1.0 if idx % 2 == 0 else 0.78
+            clang = np.zeros(n, dtype=np.float64)
+            for m_i, freq in enumerate(base_modes):
+                detune = freq * (1.0 + rng.uniform(-0.06, 0.06))
+                decay = 28.0 + m_i * 10.0
+                clang += np.sin(2.0 * np.pi * detune * dt_pos) * np.exp(-dt_pos * decay)
+            # Add sharp contact click
+            click = _bandpass_fft(rng.standard_normal(n), sr, 3000.0, 12000.0) * np.exp(-dt_pos * 180.0)
+            sig += np.where(active, (clang * 0.35 + click * 0.9) * amp, 0.0)
+        sig = np.tanh(sig * 1.4)
+
+    elif profile == "foil_crinkle":
+        # Rapid jagged aluminum-foil / plastic-bag snap crinkles (cats instinctively avoid)
+        dur = 0.80
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        hi = _bandpass_fft(rng.standard_normal(n), sr, 2800.0, 13000.0)
+        mid = _bandpass_fft(rng.standard_normal(n), sr, 1200.0, 4200.0)
+        # Generate 28 rapid random micro-snaps over 0.72 s
+        env = np.zeros(n, dtype=np.float64)
+        snap_times = np.sort(rng.uniform(0.005, 0.68, size=28))
+        for st in snap_times:
+            dt = t - st
+            width = rng.uniform(0.004, 0.016)
+            weight = rng.uniform(0.55, 1.25)
+            env += np.where(dt >= 0.0, np.exp(-dt / width) * weight, 0.0)
+        fade = np.minimum(t / 0.005, 1.0) * np.exp(-np.maximum(0.0, t - 0.65) * 14.0)
+        sig = (hi * 1.15 + mid * 0.45) * np.tanh(env * 1.1) * fade
+
+    elif profile == "compressed_air":
         # Ssscat-style pneumatic air canister blast: instant transient + dense 2.5–9 kHz hiss
         dur = 0.72
         n = int(sr * dur)
@@ -128,15 +241,12 @@ def generate_hiss_wav(profile: str, output_path: Path, seed: int = 42) -> Path:
         dur = 0.45
         n = int(sr * dur)
         t = np.linspace(0.0, dur, n, endpoint=False)
-        # Strict 20.0–22.8 kHz band-limited noise + soft warbled harmonic (no sharp audible clicks)
         ultra_noise = _bandpass_fft(rng.standard_normal(n), sr, 20200.0, 22800.0, roll_ratio=0.025)
         phase = 2.0 * np.pi * (21200.0 * t + (600.0 / (2.0 * np.pi * 8.0)) * np.sin(2.0 * np.pi * 8.0 * t))
         soft_sweep = np.sin(phase) * 0.25
-        # Smooth 30 ms raised-cosine fade in/out eliminates audible click transients
         fade_in = 0.5 * (1.0 - np.cos(np.pi * np.minimum(t / 0.03, 1.0)))
         fade_out = 0.5 * (1.0 + np.cos(np.pi * np.clip((t - (dur - 0.04)) / 0.04, 0.0, 1.0)))
         sig = (ultra_noise / (np.max(np.abs(ultra_noise)) or 1.0) * 0.8 + soft_sweep) * fade_in * fade_out
-        # Re-filter gently after envelope to keep any spectral splatter strictly above 19.5 kHz
         sig = _bandpass_fft(sig, sr, 20000.0, 23200.0, roll_ratio=0.02)
         peak_scale = 0.70
 
@@ -191,9 +301,11 @@ class HissAudioPlayer:
         return None
 
     def _ensure_builtin_sounds(self) -> None:
+        version_file = self.sounds_dir / ".synth_version"
+        force_regen = not version_file.exists() or version_file.read_text(encoding="utf-8").strip() != SYNTH_VERSION
         for idx, profile in enumerate(BUILTIN_PROFILES):
             wav_path = self.sounds_dir / f"{profile}.wav"
-            needs_gen = not wav_path.exists()
+            needs_gen = force_regen or not wav_path.exists()
             if not needs_gen:
                 try:
                     with wave.open(str(wav_path), "rb") as wf:
@@ -203,6 +315,7 @@ class HissAudioPlayer:
                     needs_gen = True
             if needs_gen:
                 generate_hiss_wav(profile, wav_path, seed=101 + idx * 37)
+        version_file.write_text(SYNTH_VERSION, encoding="utf-8")
 
     def resolve_profile(self, requested: str) -> tuple[str, Path]:
         if requested == "custom" and self.has_custom_sound():
@@ -215,7 +328,7 @@ class HissAudioPlayer:
             return chosen, self.sounds_dir / f"{chosen}.wav"
         if requested in BUILTIN_PROFILES:
             return requested, self.sounds_dir / f"{requested}.wav"
-        return "compressed_air", self.sounds_dir / "compressed_air.wav"
+        return "angry_cat_spit", self.sounds_dir / "angry_cat_spit.wav"
 
     def play(self, profile: str = "random", volume: float = 0.85) -> str:
         """Play a hiss burst non-blocking. Returns the resolved profile name."""

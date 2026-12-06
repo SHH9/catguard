@@ -229,17 +229,25 @@
             <legend>Hissing Audio &amp; Cadence</legend>
             <div class="field-row">
               <label for="set-hiss-profile">Sound Profile</label>
-              <select id="set-hiss-profile" class="select-input">
-                <option value="random">Randomized Audible Rotation (prevents habituation)</option>
-                <option value="compressed_air">Compressed Air Blast (Ssscat style · 2.4–11 kHz)</option>
-                <option value="feline_hiss">Feline Defensive Hiss (1.7–7.6 kHz)</option>
-                <option value="sharp_psst">Double Sharp "PSSST!" (3–9.8 kHz)</option>
-                <option value="modulated_hiss">Modulated High-Frequency Hiss (2.2–10.5 kHz)</option>
-                <option value="quiet_high_hiss">Quiet High-Band Hiss (12.5–18.8 kHz · subtle to adults, works on normal speakers)</option>
-                <option value="near_ultrasonic">Near-Ultrasonic Pulse (20–22.8 kHz · 0.45 s cap, requires piezo tweeter)</option>
-                <option value="custom">Custom Uploaded WAV</option>
-              </select>
-              <span class="field-hint">Tip: Avoid ultrasonic modes for senior cats sensitive to high-pitched sounds; use Quiet High-Band Hiss on standard speakers.</span>
+              <div class="upload-row">
+                <select id="set-hiss-profile" class="select-input" style="flex:1;min-width:220px;">
+                  <option value="random">Randomized Rotation (rotates top 6 sharp deterrents)</option>
+                  <option value="angry_cat_spit">Angry Cat Spit-Hiss ("KHHHT-SSSSSH!" · sharp plosive + rasp)</option>
+                  <option value="air_canister_crack">Air Canister Crack (Ssscat CO2 valve pop + abrupt jet)</option>
+                  <option value="sharp_clap_psst">Hand Clap + Forceful "TSSSST!" (human shoo sound)</option>
+                  <option value="metal_clatter">Coin-Can / Keys Metal Clatter (classic shake-can rattle)</option>
+                  <option value="foil_crinkle">Aluminum Foil / Bag Snap-Crinkle (sharp micro-snaps)</option>
+                  <option value="sharp_psst">Double Sharp "PSSST-PSSST!"</option>
+                  <option value="compressed_air">Smooth Compressed Air Hiss</option>
+                  <option value="feline_hiss">Soft Feline Hiss</option>
+                  <option value="modulated_hiss">Modulated High-Frequency Hiss</option>
+                  <option value="quiet_high_hiss">Quiet High-Band Hiss (12.5–18.8 kHz · subtle to adults)</option>
+                  <option value="near_ultrasonic">Near-Ultrasonic Pulse (20–22.8 kHz · 0.45 s cap, piezo tweeter)</option>
+                  <option value="custom">Custom Uploaded / Recorded WAV</option>
+                </select>
+                <button type="button" id="btn-audition-sound" class="btn btn-secondary btn-sm">▶ Audition</button>
+              </div>
+              <span class="field-hint">Try <strong>Angry Cat Spit-Hiss</strong>, <strong>Air Canister Crack</strong>, or <strong>Coin-Can Clatter</strong> — sharp attacks startle cats far better than smooth static.</span>
             </div>
             <div class="field-row">
               <label for="set-volume">Speaker Volume <span class="mono" id="val-volume">85%</span></label>
@@ -266,11 +274,13 @@
               </div>
             </div>
             <div class="field-row">
-              <label for="custom-wav-input">Upload Custom Hiss (.wav)</label>
+              <label for="custom-wav-input">Custom Deterrent Sound (Upload .wav or Record with Mic)</label>
               <div class="upload-row">
                 <input id="custom-wav-input" type="file" accept=".wav,audio/wav" />
                 <button type="button" id="btn-upload-wav" class="btn btn-subtle btn-sm">Upload WAV</button>
+                <button type="button" id="btn-record-mic" class="btn btn-amber btn-sm">Record 2s via Mic</button>
               </div>
+              <span class="field-hint">Record your own loud "TSSSST!", hand clap, rattling keys, or a real cat hiss straight to the device.</span>
             </div>
           </fieldset>
 

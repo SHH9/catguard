@@ -59,77 +59,121 @@
     return ct.includes("application/json") ? res.json() : res.text();
   }
 
-  // ==================== WEB AUDIO HISS SYNTHESIZER ====================
+  // ==================== SERVER WAV + WEB AUDIO HISS PLAYER ====================
 
-  function playBrowserHiss(profile = "compressed_air", volume = 0.85) {
-    if (!state.browserAudio) return;
+  let activeAudioEl = null;
+  function playBrowserHiss(profile = "angry_cat_spit", volume = 0.85, forcePlay = false) {
+    if (!forcePlay && !state.browserAudio) return;
+    const vol = Math.max(0.05, Math.min(1.0, Number(volume) || 0.85));
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!state.audioCtx) state.audioCtx = new AudioCtx();
-      const ctx = state.audioCtx;
-      if (ctx.state === "suspended") ctx.resume();
-
-      const dur = profile === "near_ultrasonic" ? 0.45 : profile === "quiet_high_hiss" ? 0.65 : profile === "sharp_psst" ? 0.65 : 0.78;
-      const sampleCount = Math.floor(ctx.sampleRate * dur);
-      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < sampleCount; i++) {
-        data[i] = Math.random() * 2 - 1;
+      if (activeAudioEl) {
+        activeAudioEl.pause();
       }
-
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      const nyq = ctx.sampleRate * 0.49;
-      if (profile === "near_ultrasonic") {
-        bp.frequency.value = Math.min(nyq, 21200);
-        bp.Q.value = 6.0;
-      } else if (profile === "quiet_high_hiss") {
-        bp.frequency.value = Math.min(nyq, 15500);
-        bp.Q.value = 2.6;
-      } else {
-        bp.frequency.value = profile === "feline_hiss" ? 3800 : 5400;
-        bp.Q.value = profile === "feline_hiss" ? 1.4 : 0.9;
-      }
-
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value =
-        profile === "near_ultrasonic"
-          ? Math.min(nyq, 19800)
-          : profile === "quiet_high_hiss"
-            ? 12200
-            : 1800;
-
-      const gain = ctx.createGain();
-      const now = ctx.currentTime;
-      const maxGain = profile === "near_ultrasonic" ? 0.5 : profile === "quiet_high_hiss" ? 0.55 : 0.7;
-      const peak = Math.max(0.05, Math.min(0.95, volume * maxGain));
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(peak, now + (profile === "near_ultrasonic" ? 0.03 : 0.015));
-      if (profile === "sharp_psst") {
-        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
-        gain.gain.setValueAtTime(0.001, now + 0.30);
-        gain.gain.linearRampToValueAtTime(peak, now + 0.32);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      } else if (profile === "near_ultrasonic" || profile === "quiet_high_hiss") {
-        gain.gain.setValueAtTime(peak, now + dur - 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      } else {
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      }
-
-      src.connect(bp);
-      bp.connect(hp);
-      hp.connect(gain);
-      gain.connect(ctx.destination);
-      src.start(now);
-      src.stop(now + dur + 0.02);
+      const cacheBust = profile === "custom" ? `?t=${Date.now()}` : "";
+      const audio = new Audio(`/api/sounds/${encodeURIComponent(profile)}.wav${cacheBust}`);
+      audio.volume = vol;
+      activeAudioEl = audio;
+      audio.play().catch((err) => {
+        console.warn("WAV playback blocked or unavailable:", err);
+      });
     } catch (err) {
       console.warn("Browser hiss audio failed:", err);
+    }
+  }
+
+  function encodePcmToWav(float32Samples, sampleRate) {
+    const numSamples = float32Samples.length;
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, numSamples * 2, true);
+
+    // Normalize softly so quiet mic recordings are loud and punchy
+    let peak = 0.001;
+    for (let i = 0; i < numSamples; i++) {
+      const a = Math.abs(float32Samples[i]);
+      if (a > peak) peak = a;
+    }
+    const gain = Math.min(4.0, 0.92 / peak);
+    let offset = 44;
+    for (let i = 0; i < numSamples; i++) {
+      const s = Math.max(-1, Math.min(1, float32Samples[i] * gain));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  async function recordCustomSoundFromMic() {
+    const btn = $("btn-record-mic");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Mic recording needs HTTPS or localhost — use Upload WAV instead.");
+      return;
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      let totalLen = 0;
+
+      proc.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        chunks.push(new Float32Array(ch));
+        totalLen += ch.length;
+      };
+      source.connect(proc);
+      proc.connect(ctx.destination);
+
+      btn.disabled = true;
+      btn.textContent = "Recording (2s)...";
+      showToast("Recording! Make your loud hiss / clap / rattle now...");
+
+      await new Promise((r) => setTimeout(r, 2000));
+
+      proc.disconnect();
+      source.disconnect();
+      const sr = ctx.sampleRate;
+      await ctx.close();
+
+      const merged = new Float32Array(totalLen);
+      let pos = 0;
+      for (const c of chunks) {
+        merged.set(c, pos);
+        pos += c.length;
+      }
+
+      const wavBlob = encodePcmToWav(merged, sr);
+      const fd = new FormData();
+      fd.append("file", wavBlob, "custom.wav");
+      await api("/api/sounds/custom", { method: "POST", body: fd });
+      $("set-hiss-profile").value = "custom";
+      showToast("Saved custom mic recording!");
+      playBrowserHiss("custom", Number($("set-volume").value || 0.85), true);
+      loadSettingsAndStatus();
+    } catch (err) {
+      showToast(`Mic recording failed: ${err.message}`);
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      btn.disabled = false;
+      btn.textContent = "Record 2s via Mic";
     }
   }
 
@@ -915,6 +959,16 @@
       showToast("Settings saved");
     });
 
+    $("btn-audition-sound").addEventListener("click", async () => {
+      const selected = $("set-hiss-profile").value;
+      const vol = Number($("set-volume").value || 0.85);
+      const res = await api(`/api/actions/test-hiss?profile=${encodeURIComponent(selected)}`, { method: "POST" });
+      playBrowserHiss(res.profile, vol, true);
+      showToast(`Playing: ${res.profile}`);
+    });
+
+    $("btn-record-mic").addEventListener("click", recordCustomSoundFromMic);
+
     $("btn-upload-wav").addEventListener("click", async () => {
       const file = $("custom-wav-input").files[0];
       if (!file) {
@@ -927,6 +981,7 @@
         await api("/api/sounds/custom", { method: "POST", body: fd });
         $("set-hiss-profile").value = "custom";
         showToast("Uploaded custom hiss sound");
+        playBrowserHiss("custom", Number($("set-volume").value || 0.85), true);
         loadSettingsAndStatus();
       } catch (err) {
         showToast(`Upload failed: ${err.message}`);

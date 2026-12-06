@@ -161,8 +161,16 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     # -- Actions & Custom Sound -----------------------------------------------------------
 
     @app.post("/api/actions/test-hiss")
-    async def test_hiss() -> dict[str, Any]:
-        return engine.trigger_test_hiss()
+    async def test_hiss(profile: str | None = Query(default=None)) -> dict[str, Any]:
+        return engine.trigger_test_hiss(profile=profile)
+
+    @app.get("/api/sounds/{profile}.wav")
+    async def get_sound_wav(profile: str) -> FileResponse:
+        safe = Path(profile).name
+        wav_path = (engine.audio.sounds_dir / f"{safe}.wav").resolve()
+        if wav_path.parent != engine.audio.sounds_dir.resolve() or not wav_path.exists():
+            raise HTTPException(status_code=404, detail="Sound profile not found")
+        return FileResponse(wav_path, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/actions/arm")
     async def toggle_arm(armed: bool = Query(...)) -> dict[str, Any]:

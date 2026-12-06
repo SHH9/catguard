@@ -242,6 +242,14 @@ def test_fastapi_portal_end_to_end_demo_intrusion(tmp_path: Path) -> None:
         status = client.get("/api/status").json()
         assert status["is_demo"] is True
 
+        # Verify sound audition & WAV streaming
+        aud = client.post("/api/actions/test-hiss?profile=metal_clatter")
+        assert aud.status_code == 200
+        assert aud.json()["profile"] == "metal_clatter"
+        wav_r = client.get("/api/sounds/angry_cat_spit.wav")
+        assert wav_r.status_code == 200
+        assert wav_r.content[:4] == b"RIFF"
+
         # Update zones
         zones = client.get("/api/zones").json()
         assert len(zones) == 1

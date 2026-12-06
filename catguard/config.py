@@ -43,6 +43,11 @@ class RuntimeSettings(BaseModel):
     # Deterrent audio
     hiss_profile: Literal[
         "random",
+        "angry_cat_spit",
+        "air_canister_crack",
+        "sharp_clap_psst",
+        "metal_clatter",
+        "foil_crinkle",
         "compressed_air",
         "feline_hiss",
         "sharp_psst",

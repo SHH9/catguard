@@ -234,10 +234,11 @@ class CatGuardEngine:
         with self._telemetry_lock:
             self._last_event_update_seq += 1
 
-    def trigger_test_hiss(self) -> dict[str, Any]:
+    def trigger_test_hiss(self, profile: str | None = None) -> dict[str, Any]:
         settings = self.config_store.get_settings()
-        profile = self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
-        return {"played": True, "profile": profile, "volume": settings.hiss_volume}
+        chosen = profile or settings.hiss_profile
+        played_profile = self.audio.play(profile=chosen, volume=settings.hiss_volume)
+        return {"played": True, "profile": played_profile, "volume": settings.hiss_volume}
 
     def get_latest_jpeg(self, last_seq: int = -1, timeout: float = 1.0) -> tuple[bytes | None, int]:
         with self._frame_cond:
