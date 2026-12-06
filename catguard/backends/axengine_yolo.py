@@ -178,6 +178,31 @@ def decode_yolo_outputs(
     return dets
 
 
+def _ensure_axera_libs_discoverable() -> None:
+    """Ensure pyaxengine's ctypes.util.find_library locates /opt/lib/libax_*.so on M5Stack LLM630."""
+    import ctypes.util
+
+    if ctypes.util.find_library("ax_sys") and ctypes.util.find_library("ax_engine"):
+        return
+
+    search_dirs = (Path("/opt/lib"), Path("/soc/lib"), Path("/opt/m5stack/lib"), Path("/usr/lib"))
+    overrides: dict[str, str] = {}
+    for lib_key in ("ax_sys", "ax_engine"):
+        for d in search_dirs:
+            cand = d / f"lib{lib_key}.so"
+            if cand.exists():
+                overrides[lib_key] = str(cand)
+                break
+
+    if overrides:
+        orig_find = ctypes.util.find_library
+
+        def _patched_find(name: str) -> str | None:
+            return orig_find(name) or overrides.get(name)
+
+        ctypes.util.find_library = _patched_find  # type: ignore[assignment]
+
+
 class AxEngineYoloDetector:
     """Runs a compiled .axmodel YOLO detector directly on the AX630C NPU."""
 
@@ -192,6 +217,7 @@ class AxEngineYoloDetector:
         self.score_threshold = score_threshold
         self.nms_threshold = nms_threshold
 
+        _ensure_axera_libs_discoverable()
         import axengine as ort  # Lazy import so NPU init happens after llm-camera sets VNPU
 
         t0 = time.monotonic()

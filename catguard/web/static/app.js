@@ -833,12 +833,17 @@
       ["Backend", hw.backend || "—"],
       ["Platform", hw.hardware || "—"],
       ["Camera / Source", hw.device || hw.source || "Simulated SC850SL"],
+      ["Detector Engine", hw.detector_engine || "—"],
       ["AI Model", hw.model || "Simulated YOLO11n-npu1"],
+      ["Frame Size", hw.frame_size || "—"],
       ["Audio Output", status.audio?.backend || "—"],
       ["Custom Hiss WAV", status.audio?.has_custom_sound ? "Uploaded" : "Not set"],
       ["Clip Storage", `${status.storage?.clips_mb ?? 0} MB`],
       ["Data Dir", status.storage?.data_dir || "—"],
     ];
+    if (hw.axengine_error) {
+      rows.push(["AXEngine Fallback", hw.axengine_error]);
+    }
     meta.innerHTML = rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(String(v))}</dd>`).join("");
   }
 

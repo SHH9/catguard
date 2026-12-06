@@ -24,22 +24,41 @@ MODEL_FILE="${VARIANT}_640x640_npu1.axmodel"
 MODEL_URL="https://huggingface.co/AXERA-TECH/YOLOv8/resolve/main/AX620E/${MODEL_FILE}"
 WHEEL_URL="https://github.com/AXERA-TECH/pyaxengine/releases/download/0.1.3-frigate/axengine-0.1.3-py3-none-any.whl"
 
-echo "==> [1/4] Installing pyaxengine + dependencies into ${INSTALL_DIR}/.venv..."
-"${INSTALL_DIR}/.venv/bin/pip" install --prefer-binary cffi ml-dtypes
-"${INSTALL_DIR}/.venv/bin/pip" install --no-deps --force-reinstall "${WHEEL_URL}"
-
-# Ensure linker cache includes AX630C shared libraries
-if [ -d /soc/lib ] && [ ! -f /etc/ld.so.conf.d/axera-soc.conf ]; then
-  echo "/soc/lib" > /etc/ld.so.conf.d/axera-soc.conf
-  ldconfig || true
+echo "==> [1/4] Ensuring pyaxengine & AX630C /opt/lib library registration..."
+if ! "${INSTALL_DIR}/.venv/bin/python" -c "import cffi, ml_dtypes" 2>/dev/null; then
+  "${INSTALL_DIR}/.venv/bin/pip" install --prefer-binary cffi ml-dtypes
+fi
+if ! "${INSTALL_DIR}/.venv/bin/python" -c "import importlib.util; assert importlib.util.find_spec('axengine')" 2>/dev/null; then
+  "${INSTALL_DIR}/.venv/bin/pip" install --no-deps --force-reinstall "${WHEEL_URL}"
 fi
 
-echo "==> [2/4] Downloading ${MODEL_FILE} (640x640 W8A16 npu1)..."
+# Register /opt/lib (and /soc/lib if present) with ldconfig so ctypes.util.find_library finds libax_sys.so
+for libdir in /opt/lib /soc/lib; do
+  if [ -d "${libdir}" ]; then
+    conf="/etc/ld.so.conf.d/axera-$(basename "${libdir}").conf"
+    if [ ! -f "${conf}" ]; then
+      echo "${libdir}" > "${conf}"
+    fi
+  fi
+done
+ldconfig || true
+
+echo "==> [2/4] Ensuring ${MODEL_FILE} (640x640 W8A16 npu1)..."
 mkdir -p "${MODELS_DIR}"
-# Remove any previously active npu1 model so the newly requested variant is selected
-rm -f "${MODELS_DIR}"/yolov8*_640x640_npu1.axmodel
-wget -q --show-progress -O "${MODELS_DIR}/${MODEL_FILE}.tmp" "${MODEL_URL}"
-mv "${MODELS_DIR}/${MODEL_FILE}.tmp" "${MODELS_DIR}/${MODEL_FILE}"
+# Remove other variants so the requested one is active
+for f in "${MODELS_DIR}"/yolov8*_640x640_npu1.axmodel; do
+  [ -e "${f}" ] || continue
+  if [ "$(basename "${f}")" != "${MODEL_FILE}" ]; then
+    rm -f "${f}"
+  fi
+done
+
+if [ -s "${MODELS_DIR}/${MODEL_FILE}" ] && [ "$(stat -c%s "${MODELS_DIR}/${MODEL_FILE}")" -gt 1000000 ]; then
+  echo "Model already downloaded: ${MODELS_DIR}/${MODEL_FILE}"
+else
+  wget -q --show-progress -O "${MODELS_DIR}/${MODEL_FILE}.tmp" "${MODEL_URL}"
+  mv "${MODELS_DIR}/${MODEL_FILE}.tmp" "${MODELS_DIR}/${MODEL_FILE}"
+fi
 ls -lh "${MODELS_DIR}/${MODEL_FILE}"
 
 echo "==> [3/4] Syncing CatGuard code & systemd service..."
@@ -48,11 +67,15 @@ cp "${SCRIPT_DIR}/deploy/catguard.service" /etc/systemd/system/catguard.service
 systemctl daemon-reload
 systemctl restart catguard.service
 
-echo "==> [4/4] Waiting 6s and verifying active detector engine..."
-sleep 6
-if command -v curl >/dev/null 2>&1; then
-  curl -s http://127.0.0.1:8080/api/status | python3 -m json.tool | grep -E '"detector_engine"|"model"|"frame_size"|"axengine_error"|"connected"' || true
-fi
+echo "==> [4/4] Waiting for CatGuard + AXEngine to initialize..."
+for i in $(seq 1 15); do
+  sleep 1
+  STATUS_JSON="$(python3 -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/api/status", timeout=2).read().decode())' 2>/dev/null || true)"
+  if echo "${STATUS_JSON}" | grep -q '"connected": true'; then
+    echo "${STATUS_JSON}" | python3 -m json.tool | grep -E '"detector_engine"|"model"|"frame_size"|"axengine_error"|"connected"' || true
+    break
+  fi
+done
 
 echo ""
 echo "============================================================"
