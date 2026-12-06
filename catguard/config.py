@@ -54,6 +54,8 @@ class RuntimeSettings(BaseModel):
         "modulated_hiss",
         "quiet_high_hiss",
         "near_ultrasonic",
+        "ultrasonic_sweep",
+        "ultrasonic_chirp",
         "custom",
     ] = "random"
     hiss_volume: float = Field(default=0.85, ge=0.0, le=1.0)

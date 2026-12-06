@@ -37,7 +37,7 @@ def parse_aplay_usb_device(aplay_output: str) -> tuple[int, int] | None:
     return None
 
 SAMPLE_RATE = 48000
-SYNTH_VERSION = "2"
+SYNTH_VERSION = "3"
 AUDIBLE_ROTATION_PROFILES = (
     "angry_cat_spit",
     "air_canister_crack",
@@ -58,6 +58,8 @@ BUILTIN_PROFILES = (
     "modulated_hiss",
     "quiet_high_hiss",
     "near_ultrasonic",
+    "ultrasonic_sweep",
+    "ultrasonic_chirp",
 )
 
 
@@ -263,6 +265,56 @@ def generate_hiss_wav(profile: str, output_path: Path, seed: int = 42) -> Path:
         sig = (ultra_noise / (np.max(np.abs(ultra_noise)) or 1.0) * 0.8 + soft_sweep) * fade_in * fade_out
         sig = _bandpass_fft(sig, sr, 20000.0, 23200.0, roll_ratio=0.02)
         peak_scale = 0.70
+
+    elif profile == "ultrasonic_sweep":
+        # High-energy 20.2–22.8 kHz pulsed FM warble sweep: silent to adults & children (>20 kHz),
+        # maximizes RMS output on 48 kHz USB speakers via pure carrier + smooth Hann pulse envelopes.
+        dur = 0.85
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        # Continuous FM warble between 20.3 kHz and 22.7 kHz at 14 Hz
+        inst_freq = 21500.0 + 1200.0 * np.sin(2.0 * np.pi * 14.0 * t)
+        phase = 2.0 * np.pi * np.cumsum(inst_freq) / sr
+        carrier = np.sin(phase)
+        # 3 crisp pulses with smooth 25 ms cosine fades (eliminates audible sub-20 kHz clicks)
+        env = np.zeros(n, dtype=np.float64)
+        for p_start, p_dur in ((0.02, 0.22), (0.31, 0.22), (0.60, 0.22)):
+            dt = t - p_start
+            active = (dt >= 0.0) & (dt <= p_dur)
+            dt_c = np.clip(dt, 0.0, p_dur)
+            fade = 0.025
+            up = 0.5 * (1.0 - np.cos(np.pi * np.minimum(dt_c / fade, 1.0)))
+            dn = 0.5 * (1.0 + np.cos(np.pi * np.clip((dt_c - (p_dur - fade)) / fade, 0.0, 1.0)))
+            env += np.where(active, up * dn, 0.0)
+        sig = _bandpass_fft(carrier * env, sr, 20050.0, 23300.0, roll_ratio=0.008)
+        peak_scale = 0.96
+
+    elif profile == "ultrasonic_chirp":
+        # 5 rapid alternating up/down ultrasonic chirps (20.5–23.2 kHz): silent to humans & kids,
+        # varied sweeps reduce cat habituation.
+        dur = 0.80
+        n = int(sr * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        sig = np.zeros(n, dtype=np.float64)
+        chirps = (
+            (0.02, 0.11, 20500.0, 23100.0),
+            (0.17, 0.11, 23100.0, 20500.0),
+            (0.33, 0.11, 20800.0, 23200.0),
+            (0.49, 0.11, 23000.0, 20400.0),
+            (0.65, 0.12, 20400.0, 23200.0),
+        )
+        for c_start, c_dur, f0, f1 in chirps:
+            dt = t - c_start
+            active = (dt >= 0.0) & (dt <= c_dur)
+            dt_c = np.clip(dt, 0.0, c_dur)
+            # Linear frequency chirp phase: 2*pi*(f0*dt + 0.5*(f1-f0)/c_dur * dt^2)
+            phase = 2.0 * np.pi * (f0 * dt_c + 0.5 * ((f1 - f0) / c_dur) * (dt_c ** 2))
+            fade = 0.018
+            up = 0.5 * (1.0 - np.cos(np.pi * np.minimum(dt_c / fade, 1.0)))
+            dn = 0.5 * (1.0 + np.cos(np.pi * np.clip((dt_c - (c_dur - fade)) / fade, 0.0, 1.0)))
+            sig += np.where(active, np.sin(phase) * up * dn, 0.0)
+        sig = _bandpass_fft(sig, sr, 20100.0, 23400.0, roll_ratio=0.008)
+        peak_scale = 0.96
 
     else:
         # modulated_hiss: shifting high-frequency burst for persistent cats

@@ -504,3 +504,23 @@ def test_libusb_uac_abi_and_pcm_prep(tmp_path: Path) -> None:
     if spk.available:
         assert spk.discover() is None
 
+
+def test_ultrasonic_profiles_stay_above_20khz(tmp_path: Path) -> None:
+    import wave
+    import numpy as np
+    from catguard.audio import generate_hiss_wav
+
+    for profile in ("ultrasonic_sweep", "ultrasonic_chirp"):
+        wav_path = generate_hiss_wav(profile, tmp_path / f"{profile}.wav")
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            assert sr == 48000
+            pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype="<i2").astype(np.float64)
+        spec = np.abs(np.fft.rfft(pcm)) ** 2
+        freqs = np.fft.rfftfreq(len(pcm), d=1.0 / sr)
+        total_energy = float(np.sum(spec))
+        ultra_energy = float(np.sum(spec[freqs >= 19800.0]))
+        assert total_energy > 0.0
+        assert ultra_energy / total_energy > 0.999
+
+

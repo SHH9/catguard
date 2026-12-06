@@ -221,23 +221,33 @@
               <label for="set-hiss-profile">Sound Profile</label>
               <div class="upload-row">
                 <select id="set-hiss-profile" class="select-input" style="flex:1;min-width:220px;">
-                  <option value="random">Randomized Rotation (rotates top 6 sharp deterrents)</option>
-                  <option value="angry_cat_spit">Angry Cat Spit-Hiss ("KHHHT-SSSSSH!" · sharp plosive + rasp)</option>
-                  <option value="air_canister_crack">Air Canister Crack (Ssscat CO2 valve pop + abrupt jet)</option>
-                  <option value="sharp_clap_psst">Hand Clap + Forceful "TSSSST!" (human shoo sound)</option>
-                  <option value="metal_clatter">Coin-Can / Keys Metal Clatter (classic shake-can rattle)</option>
-                  <option value="foil_crinkle">Aluminum Foil / Bag Snap-Crinkle (sharp micro-snaps)</option>
-                  <option value="sharp_psst">Double Sharp "PSSST-PSSST!"</option>
-                  <option value="compressed_air">Smooth Compressed Air Hiss</option>
-                  <option value="feline_hiss">Soft Feline Hiss</option>
-                  <option value="modulated_hiss">Modulated High-Frequency Hiss</option>
-                  <option value="quiet_high_hiss">Quiet High-Band Hiss (12.5–18.8 kHz · subtle to adults)</option>
-                  <option value="near_ultrasonic">Near-Ultrasonic Pulse (20–22.8 kHz · 0.45 s cap, piezo tweeter)</option>
-                  <option value="custom">Custom Uploaded / Recorded WAV</option>
+                  <optgroup label="Ultrasonic (Silent to Humans &amp; Kids · &gt;20 kHz)">
+                    <option value="ultrasonic_sweep">Ultrasonic Warble Sweep (20.2–22.8 kHz · strongest silent)</option>
+                    <option value="ultrasonic_chirp">Ultrasonic Staccato Chirps (20.5–23.2 kHz · rapid pulses)</option>
+                    <option value="near_ultrasonic">Near-Ultrasonic Soft Pulse (20–22.8 kHz · gentle 0.45 s)</option>
+                  </optgroup>
+                  <optgroup label="Subtle High-Frequency">
+                    <option value="quiet_high_hiss">Quiet High-Band Hiss (12.5–18.8 kHz · subtle to adults)</option>
+                  </optgroup>
+                  <optgroup label="Audible Deterrents (Loudest on Mini Speakers)">
+                    <option value="random">Randomized Rotation (rotates top 6 sharp deterrents)</option>
+                    <option value="angry_cat_spit">Angry Cat Spit-Hiss ("KHHHT-SSSSSH!" · sharp plosive + rasp)</option>
+                    <option value="air_canister_crack">Air Canister Crack (Ssscat CO2 valve pop + abrupt jet)</option>
+                    <option value="sharp_clap_psst">Hand Clap + Forceful "TSSSST!" (human shoo sound)</option>
+                    <option value="metal_clatter">Coin-Can / Keys Metal Clatter (classic shake-can rattle)</option>
+                    <option value="foil_crinkle">Aluminum Foil / Bag Snap-Crinkle (sharp micro-snaps)</option>
+                    <option value="sharp_psst">Double Sharp "PSSST-PSSST!"</option>
+                    <option value="compressed_air">Smooth Compressed Air Hiss</option>
+                    <option value="feline_hiss">Soft Feline Hiss</option>
+                    <option value="modulated_hiss">Modulated High-Frequency Hiss</option>
+                  </optgroup>
+                  <optgroup label="Custom">
+                    <option value="custom">Custom Uploaded / Recorded WAV</option>
+                  </optgroup>
                 </select>
                 <button type="button" id="btn-audition-sound" class="btn btn-secondary btn-sm">▶ Audition</button>
               </div>
-              <span class="field-hint">Try <strong>Angry Cat Spit-Hiss</strong>, <strong>Air Canister Crack</strong>, or <strong>Coin-Can Clatter</strong> — sharp attacks startle cats far better than smooth static.</span>
+              <span class="field-hint"><strong>Ultrasonic (&gt;20 kHz)</strong> is silent to adults &amp; young children (note: dogs can also hear 20–23 kHz, and tiny USB speakers roll off above ~18–20 kHz — watch your cats' ears twitch when auditioning!).</span>
             </div>
             <div class="field-row">
               <label for="set-volume">Speaker Volume <span class="mono" id="val-volume">85%</span></label>
