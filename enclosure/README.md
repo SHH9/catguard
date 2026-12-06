@@ -1,15 +1,18 @@
-# CatGuard All-in-One 3D-Printed Enclosure
+# CatGuard All-in-One 3D-Printed Enclosure ("Stealth Feline" Edition)
 
-Parametric, **support-free** FDM enclosure custom-fitted for your exact CatGuard hardware:
+Parametric, **support-free** FDM enclosure custom-fitted for your exact CatGuard hardware with sleek, modern feline industrial styling:
 
 1. **M5Stack LLM630 Compute Kit (`SKU: K143`)** — `80.0 × 30.0 mm` PCB (`26.0 × 52.0 mm` M2 holes), top aluminum heatsink, dual USB-C, RJ45, SMA Wi-Fi antenna, microSD, and `PWR/USER` buttons.
-2. **Honkyob H002 USB Mini Speaker (`HK-5002`)** — `79.8 × 45.2 × 30.5 mm` pill speaker in a dedicated **front acoustic bay** (100% open front grille, open-top side cord channel, built-in rear cord-wrap cleats, and 90 g anti-tip counterweight!).
-3. **M5Stack CamModule SC850SL (`SKU: A157`)** — `28.0 × 23.5 mm` PCB (`24.0 × 16.0 mm` M2 holes) + `Ø20.0 mm` M16 wide-angle lens (`110.8°` DFoV, chamfered zero-vignette bezel) on a **360° pan + ±45° tilt** gimbal turret.
+2. **Honkyob H002 USB Mini Speaker (`HK-5002`)** — `79.8 × 45.2 × 30.5 mm` pill speaker in a dedicated **front acoustic bay** (100% open front grille, 45° engraved **`— CATGUARD —`** nameplate plinth, whisker-slat side accents, open-top side cord channel, rear cord-wrap cleats, and 90 g anti-tip counterweight!).
+3. **M5Stack CamModule SC850SL (`SKU: A157`)** — `28.0 × 23.5 mm` PCB (`24.0 × 16.0 mm` M2 holes) + `Ø20.0 mm` M16 wide-angle lens (`110.8°` DFoV, chamfered zero-vignette bezel) inside a **sculpted geometric cat-ear camera pod** on a **360° pan + ±45° tilt** gimbal turret.
 
+![Front Hero View](renders/assembly_hero.png)
 ![Front 3/4 Assembly](renders/assembly_front.png)
 ![Rear 3/4 Assembly](renders/assembly_rear.png)
 ![Exploded View](renders/assembly_exploded.png)
 ![Print Bed Layout](renders/print_plate.png)
+
+> **Filament Color Tip:** Looks awesome printed in **Matte Charcoal / Black** body (`01_base`, `02_lid`, `04_cam_pod`, `05_cam_back`, `06_thumb_knob`) paired with a **Copper, Terracotta, or Amber** swivel yoke (`03_swivel_yoke`)! You can also customize `LOGO_TEXT` (e.g. your cat's name!) or toggle `INCLUDE_CAT_EARS` at the top of `catguard_enclosure.scad`.
 
 ---
 

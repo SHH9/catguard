@@ -34,12 +34,16 @@ if command -v xvfb-run >/dev/null 2>&1; then
 fi
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=15' -D 'PREVIEW_TILT=-22' \
-  --camera=0,0,48,66,0,320,260 -o "$IMG_DIR/assembly_front.png" "$SCAD"
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=0' -D 'PREVIEW_TILT=-15' \
+  --camera=0,0,46,74,0,355,220 -o "$IMG_DIR/assembly_hero.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=15' -D 'PREVIEW_TILT=-22' \
-  --camera=0,0,48,66,0,140,260 -o "$IMG_DIR/assembly_rear.png" "$SCAD"
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=14' -D 'PREVIEW_TILT=-20' \
+  --camera=0,0,48,64,0,330,255 -o "$IMG_DIR/assembly_front.png" "$SCAD"
+
+$XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=14' -D 'PREVIEW_TILT=-20' \
+  --camera=0,0,48,64,0,140,255 -o "$IMG_DIR/assembly_rear.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
   -D 'PART="exploded"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=0' -D 'PREVIEW_TILT=0' \

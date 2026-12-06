@@ -1,5 +1,5 @@
 // ============================================================================
-// CatGuard All-in-One 3D-Printed Enclosure (with Integrated USB Speaker!)
+// CatGuard All-in-One 3D-Printed Enclosure — "Stealth Feline" Edition
 // Tailored specifically for:
 //   1. M5Stack LLM630 Compute Kit (SKU: K143)
 //      - PCB: 80.0 x 30.0 x 1.6 mm (90.3 x 31.6 x 12.0 mm envelope w/ SMA & RJ45)
@@ -11,16 +11,15 @@
 //      - PCB: 28.0 x 23.5 x 1.6 mm, 24.0 x 16.0 mm M2 holes
 //      - M16 lens barrel: Ø20.0 mm, 33.9 mm total length (110.8 deg DFoV)
 //
-// Features:
-//   - Support-free FDM printing (0.2 mm layers, PLA or PETG)
-//   - Front acoustic bay cradles the Honkyob H002 with 100% open front grille
-//     + open-top side cable channel (no need to thread USB-A plug through a hole!)
-//   - Rear ventilated bay houses LLM630 with 100% unobstructed open-top chimney
-//     vents directly over the AX630C black finned heatsink
-//   - 360 deg pan swivel + +/-45 deg tilt camera turret mounted forward over
-//     the heavy 90 g speaker (zero enclosure in frame even at -45 deg tilt!)
-//   - Bonus standalone desk foot (`07_standalone_foot.stl`) if you ever want
-//     to mount the camera detached using the 200 mm FPC cable!
+// Design Highlights:
+//   - 100% support-free FDM printing (0.20 mm layers, PLA or PETG)
+//   - Sculpted geometric cat-ear camera head with recessed inner-ear facets &
+//     cheek whisker accents (zero vignetting on the 110.8 deg wide lens!)
+//   - 45 deg angled front plinth with crisp debossed "CATGUARD" wordmark
+//   - Subtle recessed geometric cat-shield emblem & whisker-slat side accents
+//   - 360 deg pan swivel + +/-45 deg tilt gimbal with hand-tightened thumbnut
+//   - Front acoustic bay for Honkyob H002 (open grille + side cord channel +
+//     rear cord-wrap cleats) + unobstructed top chimney vents over AX630C heatsink
 // ============================================================================
 
 // Select what to render:
@@ -29,9 +28,16 @@
 PART = "assembly";
 
 // Preview pose for "assembly" mode (degrees)
-PREVIEW_PAN  = 15;   // -180 .. +180 deg
-PREVIEW_TILT = -22;  // -45 (down toward counter) .. +45 (up)
+PREVIEW_PAN  = 14;   // -180 .. +180 deg
+PREVIEW_TILT = -20;  // -45 (down toward counter) .. +45 (up)
 SHOW_HARDWARE_MOCKUP = false; // Set true to inspect LLM630 + H002 + SC850SL fit
+
+// ============================================================================
+// Aesthetic Theme Options (easy to customize!)
+// ============================================================================
+INCLUDE_CAT_EARS    = true;        // Sleek geometric cat ears on camera pod
+LOGO_TEXT           = "CATGUARD";  // Front plinth wordmark (try your cat's name!)
+LOGO_FONT           = "Liberation Sans:style=Bold";
 
 // ============================================================================
 // Global Print & Hardware Tolerances (tweak for your printer / calipers)
@@ -57,7 +63,7 @@ SPK_W        = 80.8;  // Speaker cavity width  (79.8 + 1.0 mm tol)
 SPK_H        = 46.0;  // Speaker cavity height (45.2 + 0.8 mm tol)
 SPK_D        = 31.4;  // Speaker cavity depth  (30.5 + 0.9 mm tol)
 SPK_BEZEL_W  = 72.0;  // Clear front acoustic opening width (retains 80 mm pill)
-SPK_LIP_BOT  = 3.2;   // Bottom retaining lip height
+SPK_LIP_BOT  = 4.2;   // Bottom retaining lip height (clears angled nameplate plinth)
 
 // ============================================================================
 // M5Stack LLM630 Compute Kit (K143) Official Dimensions (mm)
@@ -77,14 +83,9 @@ BASE_FLOOR   = 2.8;   // Rigid countertop base floor
 PCB_Z0       = BASE_FLOOR + STANDOFF_H; // Bottom surface of LLM630 PCB (8.8 mm)
 
 // Dual-Bay Unified Chassis Layout along Y:
-//   Front wall:  Y_FRONT_OUT .. Y_SPK_FRONT
-//   Speaker bay: Y_SPK_FRONT .. Y_SPK_BACK (SPK_D = 31.4 mm)
-//   Partition:   Y_SPK_BACK  .. Y_PCB_CAV_FRONT (2.4 mm)
-//   LLM630 bay:  Y_PCB_CAV_FRONT .. Y_PCB_CAV_BACK (36.0 mm)
-//   Back wall:   Y_PCB_CAV_BACK .. Y_BACK_OUT
-PART_WALL    = 2.4;
-CAV_X        = max(PCB_L + 2.4, SPK_W + 1.6); // 82.4 mm (-41.2 .. +41.2)
-PCB_CAV_D    = 36.0;  // Clears 30 mm PCB + 1.6 mm RJ45 back overhang + margin
+PART_WALL       = 2.4;
+CAV_X           = max(PCB_L + 2.4, SPK_W + 1.6); // 82.4 mm (-41.2 .. +41.2)
+PCB_CAV_D       = 36.0;
 
 Y_SPK_BACK      = -4.0;
 Y_SPK_FRONT     = Y_SPK_BACK - SPK_D;             // -35.4 mm
@@ -92,49 +93,46 @@ Y_FRONT_OUT     = Y_SPK_FRONT - WALL;             // -37.8 mm
 Y_PCB_CAV_FRONT = Y_SPK_BACK + PART_WALL;         // -1.6 mm
 Y_PCB_CAV_BACK  = Y_PCB_CAV_FRONT + PCB_CAV_D;    // +34.4 mm
 Y_BACK_OUT      = Y_PCB_CAV_BACK + WALL;          // +36.8 mm
-Y_PCB_CTR       = Y_PCB_CAV_FRONT + 17.2;         // +15.6 mm (PCB spans +0.6..+30.6, RJ45 to +32.2)
+Y_PCB_CTR       = Y_PCB_CAV_FRONT + 17.2;         // +15.6 mm
 
 OUTER_X         = CAV_X + 2 * WALL;               // 87.2 mm
 OUTER_Y         = Y_BACK_OUT - Y_FRONT_OUT;       // 74.6 mm
 OUTER_Y_CTR     = (Y_FRONT_OUT + Y_BACK_OUT) / 2; // -0.5 mm
 
 // Vertical stackup (Z=0 is countertop):
-//   Speaker spans Z = 2.8 .. 48.8 mm
-//   Split seam between 01_base and 02_lid at Z = 34.0 mm
-//   Lid interior ceiling at Z = 52.0 mm (leaves 3.2 mm space for swivel M3 nut!)
-//   Lid top roof Z = 52.0 .. 55.0 mm (3.0 mm thick)
 BASE_WALL_H     = 34.0;
 LID_INT_H       = 18.0; // Z = 34.0 .. 52.0
 LID_TOP_T       = 3.0;  // Z = 52.0 .. 55.0
 LID_TOTAL_H     = LID_INT_H + LID_TOP_T;          // 21.0 mm
 
-// Wide anti-tip countertop foot skirt
-FOOT_EXT_X      = 7.0;  // Total base width ~101.2 mm
-FOOT_EXT_Y      = 7.5;  // Total base depth ~89.6 mm
+// Wide anti-tip countertop foot skirt (extra 2.5 mm forward for angled CATGUARD plinth)
+FOOT_EXT_X      = 7.0;  // Total width ~101.2 mm
+FOOT_EXT_YF     = 9.5;  // Front plinth depth
+FOOT_EXT_YB     = 7.5;  // Rear foot depth
 FOOT_H          = 4.2;
 
-// 4x Lid-to-base M3x20 screw ears on front & back flanks
-SCREW_EAR_X     = 38.0; // Clear of 72 mm front speaker opening & rear CAM FPC arch!
+// 4x Blended architectural M3x20 corner pilasters on front & back flanks
+SCREW_EAR_X     = 38.0;
 SCREW_EAR_YF    = Y_FRONT_OUT - 3.2;  // -41.0 mm
 SCREW_EAR_YB    = Y_BACK_OUT  + 3.2;  // +40.0 mm
-NUT_SLOT_Z      = 24.5; // Side-entry captive M3 nut slot in base (uses M3x20 bolts!)
+NUT_SLOT_Z      = 24.5;
 
 // ============================================================================
 // Swivel Turret & Tilt Hinge Geometry (mounted forward at Y_TURRET!)
 // ============================================================================
-Y_TURRET      = (Y_SPK_FRONT + Y_SPK_BACK) / 2 + 2.0; // -17.7 mm (over cool speaker!)
-SWIVEL_SEAT_D = 26.6;  // Recessed seat diameter in lid & standalone foot
-SWIVEL_SEAT_H = 1.6;   // Seat depth
-SWIVEL_BOSS_D = 25.8;  // Matching boss on yoke bottom
-SWIVEL_DISK_D = 30.0;  // Outer flange diameter of yoke base
+Y_TURRET      = (Y_SPK_FRONT + Y_SPK_BACK) / 2 + 2.0; // -17.7 mm
+SWIVEL_SEAT_D = 26.6;
+SWIVEL_SEAT_H = 1.6;
+SWIVEL_BOSS_D = 25.8;
+SWIVEL_DISK_D = 30.0;
 
-YOKE_GAP      = 7.5;   // Inner gap between prongs (clears 7.0 mm tongue)
-YOKE_PRONG_T  = 4.5;   // Thickness of each prong
+YOKE_GAP      = 7.5;
+YOKE_PRONG_T  = 4.5;
 YOKE_OUTER_W  = YOKE_GAP + 2 * YOKE_PRONG_T; // 16.5 mm
-YOKE_PRONG_D  = 12.0;  // Front-to-back prong width
-YOKE_PIVOT_Z  = 19.0;  // Pivot axis height above yoke bottom (clears -50 deg lens tilt!)
+YOKE_PRONG_D  = 12.0;
+YOKE_PIVOT_Z  = 19.0;
 
-TONGUE_W      = 7.0;   // Camera pod hinge tongue width
+TONGUE_W      = 7.0;
 
 // ============================================================================
 // M5Stack CamModule SC850SL (A157) Official Dimensions (mm)
@@ -146,11 +144,11 @@ TONGUE_W      = 7.0;   // Camera pod hinge tongue width
 CAM_PCB_W     = 28.0;
 CAM_PCB_H     = 23.5;
 CAM_PCB_T     = 1.6;
-CAM_HOLE_DX   = 24.0;  // +/-12.0 mm
-CAM_HOLE_DY   = 16.0;  // +/-8.0 mm
-CAM_LENS_D    = 20.0;  // Front ribbed barrel OD
-CAM_HOLDER_Z  = 13.5;  // Front of lens holder base to front of PCB (15.1 - 1.6)
-CAM_TOTAL_L   = 33.9;  // Back of PCB to front of lens
+CAM_HOLE_DX   = 24.0;
+CAM_HOLE_DY   = 16.0;
+CAM_LENS_D    = 20.0;
+CAM_HOLDER_Z  = 13.5;
+CAM_TOTAL_L   = 33.9;
 
 POD_WALL      = 2.4;
 POD_FRONT_T   = 2.4;
@@ -158,13 +156,13 @@ POD_INT_W     = CAM_PCB_W + 2 * TOL;      // 28.7 mm
 POD_INT_H     = CAM_PCB_H + 2 * TOL;      // 24.2 mm
 POD_OUT_W     = POD_INT_W + 2 * POD_WALL; // 33.5 mm
 POD_OUT_H     = POD_INT_H + 2 * POD_WALL; // 29.0 mm
-POD_DEPTH     = 21.5;  // Clears PCB + rear FPC connector + gentle cable bend
-POD_BEZEL_D   = CAM_LENS_D + 1.2;         // 21.2 mm (clears Ø20 lens, zero vignetting!)
-POD_CORNER_R  = 3.5;
+POD_DEPTH     = 21.5;
+POD_BEZEL_D   = CAM_LENS_D + 1.2;         // 21.2 mm (zero 110.8 deg DFoV vignetting!)
+POD_CORNER_R  = 4.2;
 POD_TONGUE_DROP = 7.5;
 
 // ============================================================================
-// Utility Helpers
+// Utility & Emblem Helpers
 // ============================================================================
 module rbox(sx, sy, sz, r=3, center_xy=true) {
     r2 = min(r, min(sx, sy)/2 - 0.05);
@@ -201,13 +199,66 @@ module teardrop_x(d, len) {
     }
 }
 
+// Minimalist geometric cat-head silhouette (for crisp recessed top-deck emblem)
+module cat_emblem_2d(scale_f=1.0) {
+    scale([scale_f, scale_f])
+    difference() {
+        union() {
+            // Sleek geometric head hexagon/rounded shield
+            offset(r=1.0) offset(r=-1.0)
+                polygon([
+                    [-5.2,  1.2],
+                    [-4.6, -3.0],
+                    [ 0.0, -4.8],
+                    [ 4.6, -3.0],
+                    [ 5.2,  1.2],
+                    [ 2.6,  2.6],
+                    [-2.6,  2.6]
+                ]);
+            // Left & right angular cat ears
+            for (sx = [-1, 1]) {
+                offset(r=0.4) offset(r=-0.4)
+                    polygon([
+                        [sx * 5.0, 0.8],
+                        [sx * 4.4, 5.6],
+                        [sx * 1.3, 2.2]
+                    ]);
+            }
+        }
+        // Subtle stylized slit eyes (slanted alert feline look!)
+        for (sx = [-1, 1]) {
+            translate([sx * 2.0, -0.3])
+                rotate([0, 0, sx * 16])
+                    scale([1.4, 0.65]) circle(r=0.9, $fn=24);
+        }
+    }
+}
+
+// Sleek sculpted geometric cat ear (2D profile in X-Y for 04_cam_pod.stl)
+module cat_ear_outer_2d(sx=1) {
+    offset(r=1.2) offset(r=-1.2)
+        polygon([
+            [sx * (POD_OUT_W/2 - 0.6), POD_OUT_H/2 - 5.5],
+            [sx * (POD_OUT_W/2 - 2.6), POD_OUT_H/2 + 8.6],
+            [sx * (POD_OUT_W/2 - 11.2), POD_OUT_H/2 - 0.6]
+        ]);
+}
+
+module cat_ear_inner_2d(sx=1) {
+    offset(r=0.6) offset(r=-0.6)
+        polygon([
+            [sx * (POD_OUT_W/2 - 2.6), POD_OUT_H/2 - 0.6],
+            [sx * (POD_OUT_W/2 - 3.6), POD_OUT_H/2 + 5.2],
+            [sx * (POD_OUT_W/2 - 8.2), POD_OUT_H/2 - 0.4]
+        ]);
+}
+
 // ============================================================================
 // Hardware Mockups (visual fit inspection when SHOW_HARDWARE_MOCKUP=true)
 // ============================================================================
 module honkyob_h002_mockup() {
-    // Pill-shaped Honkyob H002 (79.8 x 45.2 x 30.5 mm) sitting on BASE_FLOOR
     r_end = 45.2 / 2;
-    dx = 79.8 / 2 - r_end; // 17.3 mm
+    dx = 79.8 / 2 - r_end;
     translate([0, (Y_SPK_FRONT + Y_SPK_BACK) / 2, BASE_FLOOR + r_end]) {
         color([0.10, 0.11, 0.13])
             rotate([90, 0, 0])
@@ -215,7 +266,6 @@ module honkyob_h002_mockup() {
                 translate([-dx, 0, 0]) cylinder(r=r_end, h=30.5, center=true);
                 translate([ dx, 0, 0]) cylinder(r=r_end, h=30.5, center=true);
             }
-        // Subtle front metallic grille accent
         color([0.20, 0.22, 0.25])
             translate([0, -15.35, 0])
             rotate([90, 0, 0])
@@ -228,29 +278,22 @@ module honkyob_h002_mockup() {
 
 module llm630_mockup() {
     translate([0, Y_PCB_CTR, PCB_Z0]) {
-        // PCB (80 x 30 x 1.6 mm)
         color([0.12, 0.16, 0.14])
             translate([-PCB_L/2, -PCB_W/2, 0]) cube([PCB_L, PCB_W, PCB_T]);
-        // 2x USB-C on LEFT edge (X=-40): USB-UART front (-Y), USB-OTG back (+Y)
         color([0.75, 0.75, 0.78]) {
             translate([-41.5, -10.5, PCB_T]) cube([7.5, 9.0, 3.2]);
             translate([-41.5,   1.5, PCB_T]) cube([7.5, 9.0, 3.2]);
         }
-        // RJ45 on RIGHT-BACK (X=+19..+41.5, Y=+0.5..+16.6, mid-mount drops -3.2)
         color([0.78, 0.78, 0.80])
             translate([19.0, 0.5, -3.2]) cube([22.5, 16.1, 13.5]);
-        // SMA Antenna on RIGHT-FRONT (Y=-10.5, X=+29..+50.3)
         color([0.85, 0.68, 0.20]) {
             translate([29.0, -14.0, PCB_T]) cube([11.0, 7.0, 7.0]);
             translate([40.0, -10.5, PCB_T + 3.5]) rotate([0, 90, 0]) cylinder(d=6.5, h=10.3);
         }
-        // AX630C M.2 + Black Finned Heatsink
         color([0.14, 0.14, 0.16])
             translate([-26.0, -10.5, PCB_T + 2.5]) cube([24.0, 21.0, 11.5]);
-        // CAM 30-pin FPC connector on BACK edge (Y=+15, X=-30.5..-8.5)
         color([0.92, 0.90, 0.85])
             translate([-30.5, 11.0, PCB_T]) cube([22.0, 4.0, 2.5]);
-        // microSD underside
         color([0.70, 0.70, 0.72])
             translate([4.0, 2.0, -2.2]) cube([15.0, 13.0, 2.2]);
     }
@@ -271,51 +314,62 @@ module sc850sl_mockup() {
 }
 
 // ============================================================================
-// PART 1: Dual-Bay Countertop Base (`01_base.stl`)
-// Front bay: Honkyob H002 USB speaker (unobstructed front grille)
-// Rear bay:  M5Stack LLM630 Compute Kit (K143)
+// PART 1: Dual-Bay Countertop Base with Angled CATGUARD Plinth (`01_base.stl`)
 // Prints FLAT on Z=0 with ZERO supports!
 // ============================================================================
 module part_base() {
+    foot_y_len = OUTER_Y + FOOT_EXT_YF + FOOT_EXT_YB;
+    foot_y_ctr = ((Y_FRONT_OUT - FOOT_EXT_YF) + (Y_BACK_OUT + FOOT_EXT_YB)) / 2;
+
     difference() {
         union() {
             // Wide anti-tip chamfered countertop foot
             hull() {
-                translate([0, OUTER_Y_CTR, 0])
-                    rbox(OUTER_X + 2*FOOT_EXT_X, OUTER_Y + 2*FOOT_EXT_Y, 1.8, r=7.5);
-                translate([0, OUTER_Y_CTR, FOOT_H - 0.8])
-                    rbox(OUTER_X + 2*FOOT_EXT_X - 4.0, OUTER_Y + 2*FOOT_EXT_Y - 4.0, 0.8, r=6.0);
+                translate([0, foot_y_ctr, 0])
+                    rbox(OUTER_X + 2*FOOT_EXT_X, foot_y_len, 1.8, r=7.5);
+                translate([0, foot_y_ctr, FOOT_H - 0.8])
+                    rbox(OUTER_X + 2*FOOT_EXT_X - 4.0, foot_y_len - 4.0, 0.8, r=6.0);
             }
+
+            // Sleek 45 deg angled front CATGUARD nameplate plinth (between front pilasters!)
+            translate([0, Y_FRONT_OUT, 0])
+                rotate([0, 90, 0])
+                linear_extrude(height=66.0, center=true)
+                polygon([
+                    [0,     0],
+                    [0,    -8.8],
+                    [-1.6, -8.8],
+                    [-9.0, -1.4],
+                    [-9.0,  0.5]
+                ]);
 
             // Main dual-bay enclosure lower body
             translate([0, OUTER_Y_CTR, 0])
                 rbox(OUTER_X, OUTER_Y, BASE_WALL_H, r=CORNER_R);
 
-            // 4x External M3 screw ears on front & back flanks (clean side ports!)
+            // 4x Architectural corner screw pilasters (blended smoothly into front/back walls)
             for (sx = [-1, 1]) {
-                // Front flank ears
+                // Front pilasters
                 hull() {
                     translate([sx * SCREW_EAR_X, SCREW_EAR_YF, 0])
                         cylinder(d=9.4, h=BASE_WALL_H);
-                    translate([sx * SCREW_EAR_X, Y_FRONT_OUT + 2.0, 0])
+                    translate([sx * (SCREW_EAR_X - 2.0), Y_FRONT_OUT + 2.5, 0])
                         cylinder(d=9.4, h=BASE_WALL_H);
                 }
-                // Back flank ears
+                // Back pilasters
                 hull() {
                     translate([sx * SCREW_EAR_X, SCREW_EAR_YB, 0])
                         cylinder(d=9.4, h=BASE_WALL_H);
-                    translate([sx * SCREW_EAR_X, Y_BACK_OUT - 2.0, 0])
+                    translate([sx * (SCREW_EAR_X - 2.0), Y_BACK_OUT - 2.5, 0])
                         cylinder(d=9.4, h=BASE_WALL_H);
                 }
             }
 
-            // Twin rear cable-wrap cleats (neatly wind extra 47" speaker USB cord & FPC slack!)
+            // Twin rear cable-wrap cleats (45 deg beveled top flange = zero supports!)
             for (cx = [-18, 18]) {
                 translate([cx, Y_BACK_OUT + 2.2, FOOT_H]) {
                     rbox(9.0, 5.2, 16.0, r=1.5);
-                    // Bottom lip (rests on foot)
                     translate([0, 2.2, 0]) rbox(12.5, 2.8, 3.2, r=1.0);
-                    // Support-free 45 deg beveled top retaining flange
                     hull() {
                         translate([0, 0.8, 10.2]) rbox(9.0, 2.8, 1.0, r=1.0);
                         translate([0, 2.2, 12.5]) rbox(12.5, 2.8, 3.5, r=1.0);
@@ -324,11 +378,34 @@ module part_base() {
             }
         }
 
+        // --- ENGRAVED "CATGUARD" WORDMARK ON 45 DEG FRONT PLINTH ---
+        // Centered dead-even on the 45 deg bevel face (Y = Y_FRONT_OUT - 5.1, Z = 5.3)
+        translate([0, Y_FRONT_OUT - 5.1, 5.3])
+            rotate([45, 0, 0])
+            translate([0, 0, -0.95])
+            linear_extrude(height=2.4) {
+                text(LOGO_TEXT, size=5.2, font=LOGO_FONT, halign="center", valign="center", spacing=1.14);
+                // Flanking minimalist architectural accent bars
+                for (sx = [-1, 1]) {
+                    translate([sx * 26.8, 0]) square([5.2, 0.95], center=true);
+                }
+            }
+
+        // --- SUBTLE "WHISKER" SIDE ACCENT GROOVES (left & right front speaker cheeks) ---
+        // 3 sleek 0.7 mm deep acoustic-style horizontal grooves on each front cheek
+        for (sx = [-1, 1]) {
+            for (iz = [13.5, 19.0, 24.5]) {
+                translate([sx * (OUTER_X/2), Y_SPK_FRONT + 14.5, iz])
+                    rotate([0, 0, 0])
+                    cube([1.6, 18.0, 1.4], center=true);
+            }
+        }
+
         // --- FRONT CAVITY: Honkyob H002 Speaker Bay ---
         translate([0, (Y_SPK_FRONT + Y_SPK_BACK) / 2, BASE_FLOOR])
             rbox(SPK_W, SPK_D, BASE_WALL_H + 5.0, r=2.0);
 
-        // --- FRONT ACOUSTIC GRILLE WINDOW (100% open, support-free 45 deg bottom chamfers!) ---
+        // --- FRONT ACOUSTIC GRILLE WINDOW (100% open + sleek beveled frame!) ---
         translate([0, Y_FRONT_OUT - 1.5, 0])
             rotate([-90, 0, 0])
             linear_extrude(height=WALL + 4.0)
@@ -341,11 +418,9 @@ module part_base() {
                 [-SPK_BEZEL_W/2,       -(BASE_FLOOR + SPK_LIP_BOT + 8.0)]
             ]);
 
-        // --- SPEAKER USB CORD CHANNEL (open-top side slot so USB-A plug doesn't need threading!) ---
-        // Center relief in partition wall behind speaker (X = -8 .. +8)
+        // --- SPEAKER USB CORD CHANNEL (open-top side slot so USB-A plug needs no threading!) ---
         translate([-8.0, Y_SPK_BACK - 1.5, BASE_FLOOR + 12.0])
             cube([16.0, PART_WALL + 3.0, BASE_WALL_H]);
-        // Open-top left side exit notch at Y = Y_SPK_BACK - 3.0 (exits right beside USB-OTG!)
         translate([-OUTER_X/2 - 2.0, Y_SPK_BACK - 6.5, BASE_FLOOR + 12.0])
             cube([6.5, 6.5, BASE_WALL_H]);
 
@@ -353,27 +428,24 @@ module part_base() {
         translate([0, (Y_PCB_CAV_FRONT + Y_PCB_CAV_BACK) / 2, BASE_FLOOR])
             rbox(CAV_X, PCB_CAV_D, BASE_WALL_H + 5.0, r=2.0);
 
-        // --- LEFT WALL (X = -OUTER_X/2): Dual USB-C Bay (USB-UART power + USB-OTG speaker!) ---
+        // --- LEFT WALL: Dual USB-C Bay (USB-UART power + USB-OTG speaker!) ---
         translate([-OUTER_X/2 - 2.0, Y_PCB_CTR - 13.5, PCB_Z0 - 2.5])
             cube([6.5, 27.0, 17.5]);
 
-        // --- RIGHT WALL (X = +OUTER_X/2): Open RJ45 Ethernet + SMA Wi-Fi Antenna Bay ---
+        // --- RIGHT WALL: Open RJ45 Ethernet + SMA Wi-Fi Antenna Bay ---
         translate([OUTER_X/2 - 4.0, Y_PCB_CTR - 15.2, PCB_Z0 - 4.0])
             cube([6.5, 32.8, 22.0]);
 
-        // --- BACK WALL (Y = Y_BACK_OUT): microSD slot + Lower Cooling Intake Vents ---
-        // microSD slot (X = +3 .. +21, Z = PCB_Z0 - 3.6 .. PCB_Z0 + 0.8)
+        // --- BACK WALL: microSD slot + Lower Cooling Intake Vents ---
         translate([3.0, Y_BACK_OUT - 4.5, PCB_Z0 - 3.6])
             cube([18.5, 8.0, 4.4]);
 
-        // Lower intake vents on back wall (avoids cleats & microSD)
         for (vx = [-30, -9, 0, 9, 30]) {
             if (vx < 2 || vx > 22) {
                 translate([vx - 2.4, Y_BACK_OUT - 4.5, FOOT_H + 2.5])
                     cube([4.8, 8.0, 12.0]);
             }
         }
-        // Upper rear intake slots above microSD
         for (vx = [-28, -9, 0, 9, 28]) {
             translate([vx - 2.4, Y_BACK_OUT - 4.5, 21.0])
                 cube([4.8, 8.0, 9.5]);
@@ -391,9 +463,8 @@ module part_base() {
                 rbox(14.0, 26.0, 0.9, r=2.5);
         }
 
-        // --- 4x M3x20 Screw Holes + Side-Entry Captive M3 Nut Slots (Z = NUT_SLOT_Z) ---
+        // --- 4x M3x20 Screw Holes + Side-Entry Captive M3 Nut Slots ---
         for (sx = [-1, 1]) {
-            // Front screw ears (nut inserts from outer +/-X side!)
             translate([sx * SCREW_EAR_X, SCREW_EAR_YF, NUT_SLOT_Z - 3.5])
                 cylinder(d=M3_CLEAR_D, h=BASE_WALL_H);
             translate([sx * SCREW_EAR_X, SCREW_EAR_YF, NUT_SLOT_Z]) {
@@ -401,7 +472,6 @@ module part_base() {
                 translate([sx * 3.5, 0, (M3_NUT_H + 0.4)/2])
                     cube([7.5, M3_NUT_AF, M3_NUT_H + 0.4], center=true);
             }
-            // Back screw ears (nut inserts from outer +/-X side!)
             translate([sx * SCREW_EAR_X, SCREW_EAR_YB, NUT_SLOT_Z - 3.5])
                 cylinder(d=M3_CLEAR_D, h=BASE_WALL_H);
             translate([sx * SCREW_EAR_X, SCREW_EAR_YB, NUT_SLOT_Z]) {
@@ -440,29 +510,32 @@ module part_base() {
 }
 
 // ============================================================================
-// PART 2: Ventilated Lid + Open Chimney Vents + Forward 360 deg Swivel Seat (`02_lid.stl`)
+// PART 2: Ventilated Lid + Top-Deck Cat Emblem + 360 deg Swivel Seat (`02_lid.stl`)
 // Prints UPSIDE-DOWN (top roof flat on Z=0) with ZERO supports!
 // ============================================================================
 module part_lid() {
-    // Built right-side-up in assembly coordinates (bottom seam Z=0, roof Z=LID_TOTAL_H)
     difference() {
         union() {
-            // Main lid shell
-            translate([0, OUTER_Y_CTR, 0])
-                rbox(OUTER_X, OUTER_Y, LID_TOTAL_H, r=CORNER_R);
+            // Main lid shell with sleek top outer chamfered bevel
+            hull() {
+                translate([0, OUTER_Y_CTR, 0])
+                    rbox(OUTER_X, OUTER_Y, LID_TOTAL_H - 1.4, r=CORNER_R);
+                translate([0, OUTER_Y_CTR, LID_TOTAL_H - 0.5])
+                    rbox(OUTER_X - 2.4, OUTER_Y - 2.4, 0.5, r=CORNER_R - 0.8);
+            }
 
-            // 4x Matching M3x20 screw ears
+            // 4x Matching architectural corner pilasters
             for (sx = [-1, 1]) {
                 hull() {
                     translate([sx * SCREW_EAR_X, SCREW_EAR_YF, 0])
                         cylinder(d=9.4, h=LID_TOTAL_H);
-                    translate([sx * SCREW_EAR_X, Y_FRONT_OUT + 2.0, 0])
+                    translate([sx * (SCREW_EAR_X - 2.0), Y_FRONT_OUT + 2.5, 0])
                         cylinder(d=9.4, h=LID_TOTAL_H);
                 }
                 hull() {
                     translate([sx * SCREW_EAR_X, SCREW_EAR_YB, 0])
                         cylinder(d=9.4, h=LID_TOTAL_H);
-                    translate([sx * SCREW_EAR_X, Y_BACK_OUT - 2.0, 0])
+                    translate([sx * (SCREW_EAR_X - 2.0), Y_BACK_OUT - 2.5, 0])
                         cylinder(d=9.4, h=LID_TOTAL_H);
                 }
             }
@@ -476,8 +549,7 @@ module part_lid() {
         translate([0, (Y_PCB_CAV_FRONT + Y_PCB_CAV_BACK) / 2, -0.5])
             rbox(CAV_X, PCB_CAV_D, LID_INT_H + 0.5, r=2.0);
 
-        // --- FRONT ACOUSTIC GRILLE UPPER WINDOW (matches base seamlessly, 45 deg top chamfers!) ---
-        // Top of speaker sits at Z_lid = 48.8 - 34.0 = 14.8 mm; leave 3.2 mm top retaining lip -> opening up to 12.6 mm
+        // --- FRONT ACOUSTIC GRILLE UPPER WINDOW (45 deg top chamfers = zero supports!) ---
         translate([0, Y_FRONT_OUT - 1.5, 0])
             rotate([-90, 0, 0])
             linear_extrude(height=WALL + 4.0)
@@ -490,26 +562,37 @@ module part_lid() {
                 [-SPK_BEZEL_W/2,       -6.0]
             ]);
 
-        // --- FORWARD 360 deg SWIVEL TURRET SEAT (centered at X=0, Y=Y_TURRET over speaker!) ---
+        // --- FORWARD 360 deg SWIVEL TURRET SEAT (over front speaker bay!) ---
         translate([0, Y_TURRET, LID_TOTAL_H - SWIVEL_SEAT_H])
             cylinder(d=SWIVEL_SEAT_D, h=SWIVEL_SEAT_H + 0.5);
         translate([0, Y_TURRET, -1.0])
             cylinder(d=M3_CLEAR_D, h=LID_TOTAL_H + 2.0);
 
-        // --- 100% UNOBSTRUCTED OPEN-TOP CHIMNEY VENTS DIRECTLY OVER LLM630 HEATSINK! ---
+        // --- SUBTLE TOP-DECK ARCHITECTURAL FELINE ACCENTS (prints crisp on Z=0 build plate!) ---
+        // Left shoulder: crisp recessed minimalist geometric cat-head emblem (0.6 mm deep!)
+        translate([-27.5, Y_TURRET, LID_TOTAL_H - 0.65])
+            linear_extrude(height=1.0)
+                cat_emblem_2d(scale_f=1.35);
+
+        // Right shoulder: 3 sleek geometric whisker-bar accent grooves (mirrors visual balance!)
+        for (iy = [-4.2, 0.0, 4.2]) {
+            translate([27.5, Y_TURRET + iy, LID_TOTAL_H - 0.65])
+                rbox(12.0 - abs(iy)*0.5, 1.5, 1.0, r=0.6);
+        }
+
+        // --- 100% UNOBSTRUCTED OPEN-TOP CHIMNEY VENTS OVER LLM630 HEATSINK ---
         for (vx = [-28, -20, -12, -4, 4, 12, 20, 28]) {
             translate([vx, Y_PCB_CTR + 0.5, LID_INT_H - 1.0])
                 rbox(4.4, 28.0, LID_TOP_T + 2.0, r=1.6);
         }
 
-        // --- REAR UPPER EXHAUST LOUVERS (back wall right of CAM FPC arch) ---
+        // --- REAR UPPER EXHAUST LOUVERS ---
         for (vx = [0, 9, 18, 27]) {
             translate([vx - 2.6, Y_BACK_OUT - 4.5, 4.0])
                 cube([5.2, 8.0, LID_INT_H - 6.5]);
         }
 
-        // --- OPEN-BOTTOM CAM 30-PIN FPC RIBBON ARCH (Back wall, X = -30.5 .. -7.5) ---
-        // Allows lifting/closing the lid WITHOUT unplugging the delicate FPC cable!
+        // --- OPEN-BOTTOM CAM 30-PIN FPC RIBBON ARCH ---
         hull() {
             translate([-30.5, Y_BACK_OUT - 4.5, -0.5])
                 cube([23.0, 9.0, 8.0]);
@@ -517,14 +600,13 @@ module part_lid() {
                 cube([19.0, 9.0, 1.5]);
         }
 
-        // --- BUTTON ACCESS HOLES (PWR/BOOT & USER-K at X=-34.5, Y=Y_PCB_CTR +/- 13.0) ---
+        // --- BUTTON ACCESS HOLES (PWR/BOOT & USER-K) ---
         for (by = [-13.0, 13.0]) {
             translate([-34.5, Y_PCB_CTR + by, LID_INT_H - 1.0])
                 cylinder(d=5.2, h=LID_TOP_T + 2.0);
         }
 
-        // --- 4x M3x20 Lid Screw Holes (deep counterbore so M3x20 reaches base captive nuts!) ---
-        // Counterbore leaves 5.5 mm floor above Z=0 seam -> 5.5 + 9.5 + 3.0 = 18.0 mm bolt grip!
+        // --- 4x M3x20 Lid Screw Holes ---
         for (sx = [-1, 1]) {
             for (sy_pos = [SCREW_EAR_YF, SCREW_EAR_YB]) {
                 translate([sx * SCREW_EAR_X, sy_pos, -0.5]) {
@@ -537,7 +619,6 @@ module part_lid() {
     }
 
     // Swivel pivot reinforcement boss on underside of lid roof (with captive M3 nut pocket!)
-    // Fits cleanly in the 3.2 mm space above the Honkyob H002 speaker (Z_lid = 14.8 .. 18.0)!
     difference() {
         translate([0, Y_TURRET, LID_INT_H - 3.0])
             cylinder(d=14.0, h=3.2);
@@ -547,7 +628,7 @@ module part_lid() {
             hex_nut_pocket(M3_NUT_AF, 2.6);
     }
 
-    // Gentle speaker hold-down pads on left & right of speaker top (prevents any vertical rattle!)
+    // Gentle speaker hold-down pads on left & right of speaker top
     for (sx = [-1, 1]) {
         translate([sx * 20.0, Y_TURRET, LID_INT_H - 3.0])
             rbox(6.0, 12.0, 3.1, r=1.5);
@@ -566,7 +647,7 @@ module part_yoke() {
         union() {
             cylinder(d=SWIVEL_BOSS_D, h=SWIVEL_SEAT_H);
             translate([0, 0, SWIVEL_SEAT_H])
-                cylinder(d1=SWIVEL_DISK_D, d2=SWIVEL_DISK_D - 1.2, h=disk_h);
+                cylinder(d1=SWIVEL_DISK_D, d2=SWIVEL_DISK_D - 1.4, h=disk_h);
 
             for (sx = [-1, 1]) {
                 translate([sx * prong_x, 0, SWIVEL_SEAT_H + disk_h - 0.5]) {
@@ -580,17 +661,14 @@ module part_yoke() {
             }
         }
 
-        // Central M3x12 swivel bolt hole + socket-head counterbore between prongs
         translate([0, 0, -0.5])
             cylinder(d=M3_CLEAR_D, h=SWIVEL_SEAT_H + disk_h + 1.0);
         translate([0, 0, SWIVEL_SEAT_H + 1.4])
             cylinder(d=M3_HEAD_D, h=disk_h + 2.0);
 
-        // Horizontal M3 tilt hinge hole (teardrop crest for crisp support-free print!)
         translate([0, 0, YOKE_PIVOT_Z])
             teardrop_x(M3_CLEAR_D, YOKE_OUTER_W + 4.0);
 
-        // Right (+X) prong outer pocket (accepts M3 hex head or SHCS head)
         translate([YOKE_OUTER_W/2 - M3_NUT_H, 0, YOKE_PIVOT_Z])
             rotate([0, 90, 0])
                 rotate([0, 0, 30])
@@ -599,15 +677,36 @@ module part_yoke() {
 }
 
 // ============================================================================
-// PART 4: SC850SL Camera Pod (`04_cam_pod.stl`)
-// Prints FLAT on front bezel face (Z=0) with ZERO supports!
+// PART 4: "Stealth Robo-Cat" SC850SL Camera Pod (`04_cam_pod.stl`)
+// Sculpted low-profile geometric cat ears + recessed inner ear facets +
+// subtle cheek whisker grooves. Prints FLAT on front bezel (Z=0), ZERO supports!
 // ============================================================================
 module part_cam_pod() {
     tongue_z = 8.4;
 
     difference() {
         union() {
+            // Main rounded camera housing
             rbox(POD_OUT_W, POD_OUT_H, POD_DEPTH, r=POD_CORNER_R);
+
+            // Sleek sculpted geometric cat ears (grow cleanly up from Z=0, tapered back!)
+            if (INCLUDE_CAT_EARS) {
+                for (sx = [-1, 1]) {
+                    hull() {
+                        // Crisp front ear silhouette (Z = 0 .. 9.5 mm)
+                        linear_extrude(height=9.5)
+                            cat_ear_outer_2d(sx);
+                        // Smooth swept-back aerodynamic root at Z = 15.0 mm
+                        translate([0, 0, 14.5])
+                            linear_extrude(height=1.0)
+                            intersection() {
+                                cat_ear_outer_2d(sx);
+                                translate([sx * 10, POD_OUT_H/2 - 1.5])
+                                    square([24, 5.0], center=true);
+                            }
+                    }
+                }
+            }
 
             // Integral lower tilt hinge tongue (flush with Z=0 build plate!)
             hull() {
@@ -623,6 +722,23 @@ module part_cam_pod() {
                 translate([sx * (TONGUE_W/2 - 0.1), -POD_OUT_H/2, 0])
                 linear_extrude(height=tongue_z)
                     polygon([[0, 0], [sx * 2.5, 0], [0, -2.5]]);
+            }
+        }
+
+        // Recessed inner-ear triangular facets on front face (1.4 mm deep, crisp shadow catch!)
+        if (INCLUDE_CAT_EARS) {
+            for (sx = [-1, 1]) {
+                translate([0, 0, -0.1])
+                    linear_extrude(height=1.5)
+                        cat_ear_inner_2d(sx);
+            }
+        }
+
+        // Subtle side "whisker" accent grooves on left & right cheeks of camera head
+        for (sx = [-1, 1]) {
+            for (iy = [-4.0, 0.0, 4.0]) {
+                translate([sx * POD_OUT_W/2, iy, 6.2])
+                    cube([1.6, 1.3, 6.5], center=true);
             }
         }
 
@@ -644,10 +760,10 @@ module part_cam_pod() {
         translate([0, -POD_OUT_H/2, POD_DEPTH - 5.5])
             rbox(20.5, 8.0, 6.5, r=1.2);
 
-        // Top sensor ventilation slots
-        for (vx = [-7, 0, 7]) {
-            translate([vx - 1.5, POD_OUT_H/2 - 4.0, POD_FRONT_T + 2.5])
-                cube([3.0, 6.0, 8.0]);
+        // Top sensor ventilation slots (centered between the cat ears!)
+        for (vx = [-4.5, 0, 4.5]) {
+            translate([vx - 1.2, POD_OUT_H/2 - 4.0, POD_FRONT_T + 2.5])
+                cube([2.4, 6.0, 8.0]);
         }
 
         // Horizontal M3 tilt pivot hole through hinge tongue
@@ -708,11 +824,9 @@ module part_cam_back() {
             }
         }
 
-        // Smooth bottom FPC ribbon exit slot
         translate([0, -plate_h/2 + 2.2, -0.5])
             rbox(20.5, 5.2, plate_t + 3.0, r=1.5);
 
-        // Rear thermal-pad ventilation slots
         for (vx = [-6, 0, 6]) {
             translate([vx, 2.5, -0.5])
                 rbox(3.2, 10.0, plate_t + 1.5, r=1.2);
@@ -722,7 +836,6 @@ module part_cam_back() {
 
 // ============================================================================
 // PART 6: Knurled M3 Thumbnut (`06_thumb_knob.stl`)
-// Press-fit a standard M3 hex nut inside for tool-free tilt locking!
 // ============================================================================
 module part_thumb_knob() {
     knob_d = 16.5;
@@ -752,7 +865,6 @@ module part_thumb_knob() {
 
 // ============================================================================
 // PART 7 (BONUS): Standalone Camera Desk Foot (`07_standalone_foot.stl`)
-// Mount the SC850SL detached from the main box if desired (using 200 mm FPC)
 // ============================================================================
 module part_standalone_foot() {
     foot_d = 54.0;
@@ -782,7 +894,7 @@ module part_standalone_foot() {
 // ============================================================================
 module render_assembly(explode=0) {
     // 1. Base
-    color([0.22, 0.25, 0.29])
+    color([0.20, 0.23, 0.27])
         part_base();
 
     if (SHOW_HARDWARE_MOCKUP) {
@@ -792,36 +904,36 @@ module render_assembly(explode=0) {
 
     // 2. Lid
     lid_z = BASE_WALL_H + explode * 24;
-    color([0.30, 0.34, 0.39])
+    color([0.27, 0.31, 0.36])
         translate([0, 0, lid_z])
             part_lid();
 
-    // 3. Swivel Yoke (seated into lid top at Y_TURRET, rotated by PREVIEW_PAN)
+    // 3. Swivel Yoke (warm copper/amber accent!)
     yoke_z = lid_z + LID_TOTAL_H - SWIVEL_SEAT_H + explode * 20;
     translate([0, Y_TURRET, yoke_z])
     rotate([0, 0, PREVIEW_PAN]) {
-        color([0.88, 0.52, 0.22])
+        color([0.86, 0.50, 0.22])
             part_yoke();
 
-        // 6. Thumbnut on left (-X) side of tilt hinge
-        color([0.18, 0.20, 0.23])
+        // 6. Thumbnut (matching copper/dark accent)
+        color([0.16, 0.18, 0.21])
             translate([-(YOKE_OUTER_W/2 + explode * 12), 0, YOKE_PIVOT_Z])
                 rotate([0, -90, 0])
                     part_thumb_knob();
 
-        // 4 & 5. Camera Pod + Backplate (lens points FRONT -Y, top points UP +Z!)
+        // 4 & 5. Stealth Robo-Cat Camera Pod + Backplate
         translate([0, 0, YOKE_PIVOT_Z + explode * 14])
         rotate([-PREVIEW_TILT, 0, 0])
         rotate([0, 0, 180])
         rotate([90, 0, 0])
         translate([0, POD_OUT_H/2 + POD_TONGUE_DROP, -4.2]) {
-            color([0.24, 0.28, 0.33])
+            color([0.22, 0.26, 0.31])
                 part_cam_pod();
 
             if (SHOW_HARDWARE_MOCKUP)
                 sc850sl_mockup();
 
-            color([0.34, 0.38, 0.44])
+            color([0.32, 0.36, 0.42])
                 translate([0, 0, POD_DEPTH + explode * 14])
                     rotate([0, 180, 0])
                         part_cam_back();
@@ -830,29 +942,27 @@ module render_assembly(explode=0) {
 }
 
 module render_print_plate() {
-    // All 7 support-free parts laid flat (fits standard 220x220 mm FDM bed!)
-    color([0.25, 0.29, 0.34])
-        translate([-50, -56, 0]) part_base();
+    color([0.22, 0.26, 0.31])
+        translate([-50, -58, 0]) part_base();
 
-    // Lid upside-down (top roof flat on Z=0!)
-    color([0.32, 0.36, 0.42])
+    color([0.29, 0.33, 0.39])
         translate([-50, 52, LID_TOTAL_H])
             rotate([180, 0, 0])
                 part_lid();
 
-    color([0.88, 0.52, 0.22])
+    color([0.86, 0.50, 0.22])
         translate([34, -46, 0]) part_yoke();
 
-    color([0.24, 0.28, 0.33])
+    color([0.22, 0.26, 0.31])
         translate([36, 4, 0]) part_cam_pod();
 
-    color([0.36, 0.40, 0.46])
-        translate([36, 48, 0]) part_cam_back();
+    color([0.34, 0.38, 0.44])
+        translate([36, 52, 0]) part_cam_back();
 
-    color([0.18, 0.20, 0.23])
+    color([0.16, 0.18, 0.21])
         translate([78, -46, 0]) part_thumb_knob();
 
-    color([0.45, 0.49, 0.54])
+    color([0.44, 0.48, 0.53])
         translate([90, 18, 0]) part_standalone_foot();
 }
 
@@ -868,7 +978,6 @@ if (PART == "assembly") {
 } else if (PART == "base") {
     part_base();
 } else if (PART == "lid") {
-    // Export ready-to-print upside-down!
     translate([0, 0, LID_TOTAL_H]) rotate([180, 0, 0]) part_lid();
 } else if (PART == "yoke") {
     part_yoke();
