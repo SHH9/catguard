@@ -1,85 +1,74 @@
-# CatGuard All-in-One 3D-Printed Enclosure ("Stealth Feline" Edition)
+# CatGuard Unibody "Stealth Cat" Enclosure — 3 Parts, ZERO Screws!
 
-Parametric, **support-free** FDM enclosure custom-fitted for your exact CatGuard hardware with sleek, modern feline industrial styling:
-
-1. **M5Stack LLM630 Compute Kit (`SKU: K143`)** — `80.0 × 30.0 mm` PCB (`26.0 × 52.0 mm` M2 holes), top aluminum heatsink, dual USB-C, RJ45, SMA Wi-Fi antenna, microSD, and `PWR/USER` buttons.
-2. **Honkyob H002 USB Mini Speaker (`HK-5002`)** — `79.8 × 45.2 × 30.5 mm` pill speaker in a dedicated **front acoustic bay** (100% open front grille, 45° engraved **`— CATGUARD —`** nameplate plinth, whisker-slat side accents, open-top side cord channel, rear cord-wrap cleats, and 90 g anti-tip counterweight!).
-3. **M5Stack CamModule SC850SL (`SKU: A157`)** — `28.0 × 23.5 mm` PCB (`24.0 × 16.0 mm` M2 holes) + `Ø20.0 mm` M16 wide-angle lens (`110.8°` DFoV, chamfered zero-vignette bezel) inside a **sculpted geometric cat-ear camera pod** on a **360° pan + ±45° tilt** gimbal turret.
+A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **every component — including the 200 mm camera FPC ribbon — stays cleanly enclosed inside one unified cat-themed body** that snaps into a click-detent tilt stand so **both the camera and speaker angle down onto your kitchen counter together**.
 
 ![Front Hero View](renders/assembly_hero.png)
-![Front 3/4 Assembly](renders/assembly_front.png)
-![Rear 3/4 Assembly](renders/assembly_rear.png)
-![Exploded View](renders/assembly_exploded.png)
-![Print Bed Layout](renders/print_plate.png)
-
-> **Filament Color Tip:** Looks awesome printed in **Matte Charcoal / Black** body (`01_base`, `02_lid`, `04_cam_pod`, `05_cam_back`, `06_thumb_knob`) paired with a **Copper, Terracotta, or Amber** swivel yoke (`03_swivel_yoke`)! You can also customize `LOGO_TEXT` (e.g. your cat's name!) or toggle `INCLUDE_CAT_EARS` at the top of `catguard_enclosure.scad`.
+![Front 3/4 View](renders/assembly_front.png)
+![Internal Cutaway View](renders/assembly_cutaway.png)
+![Rear 3/4 View](renders/assembly_rear.png)
+![3-Part Print Bed Layout](renders/print_plate.png)
 
 ---
 
-## STL Files (All Support-Free)
+## Why This Design Works So Cleanly
 
-| File | Description | Orientation (Already Set in STL) | Supports |
+- **Zero exposed ribbon cables:** The 200 mm 30-pin FPC cable loops gently **100% inside** the spacious rear chamber between the LLM630 and SC850SL — zero bending/flexing when you tilt, zero cat-chewing hazard!
+- **Zero screws, zero bolts, zero nuts:**
+  - **SC850SL camera** drops onto 4× built-in locating pins + 2× compliant snap clips.
+  - **Honkyob H002 speaker** slides into its front acoustic cradle (100% open pill grille) behind 2× retaining tabs.
+  - **LLM630 Compute Kit** sits on built-in horizontal rails + locating nubs, gently locked in by tabs on the back cover.
+  - **Back cover** slides smoothly down in 45° dovetail channels with a top click-detent.
+  - **Tilt stand** snaps onto recessed side sockets with **15° click-detent locking stops** (`-40°` down to `+25°` up!).
+
+---
+
+## Only 3 Printable Parts (All Support-Free)
+
+| File | Description | Pre-Oriented Print Face | Supports |
 | --- | --- | --- | --- |
-| `stl/01_base.stl` | Dual-bay countertop chassis (front Honkyob H002 bay + rear LLM630 bay + cable-wrap cleats) | Flat on bottom | **None** |
-| `stl/02_lid.stl` | Ventilated chimney lid + open-bottom CAM FPC arch + forward 360° swivel seat | Flat upside-down (roof on bed) | **None** |
-| `stl/03_swivel_yoke.stl` | 360° swivel hub + twin-prong ±45° tilt clevis | Flat on bottom disk | **None** |
-| `stl/04_cam_pod.stl` | SC850SL housing with zero-vignette chamfered bezel + integral tilt hinge tongue | Flat on front bezel | **None** |
-| `stl/05_cam_back.stl` | Camera backplate with curved bottom FPC exit slot + thermal-pad vents | Flat on back face | **None** |
-| `stl/06_thumb_knob.stl` | Knurled M3 thumbnut (press-fit an M3 nut for tool-free tilt locking) | Flat on bottom | **None** |
-| `stl/07_standalone_foot.stl` | *(Optional bonus)* Standalone desk/wall-keyhole foot if you ever mount the camera detached | Flat on bottom | **None** |
+| `stl/01_catguard_body.stl` | Unified "Stealth Cat" shell (sculpted ears, front `— CATGUARD —` chin, cheek whiskers, open speaker grille, zero-vignette camera bezel, top chimney vents, internal mounts & recessed 15° side tilt sockets) | Flat on front face | **None** |
+| `stl/02_back_cover.stl` | Tool-free slide-in dovetail rear cover with top thumb-pull notch, microSD slot, rear vents & internal PCB hold-downs | Flat on back face | **None** |
+| `stl/03_tilt_stand.stl` | Wide anti-tip countertop U-cradle with flexible 15° click-detent tilt arms, rear USB cord-wrap cleats & bottom Command Strip recesses | Flat on desk base | **None** |
 
 ---
 
 ## Recommended Print Settings
 
-- **Material:** **PETG** (recommended if sitting in direct afternoon kitchen sun; PLA works great in shade too)
+- **Material:** **PETG** (ideal for springy zero-screw snap clips + direct kitchen sun; PLA also works well)
 - **Layer height:** `0.20 mm` (`0.4 mm` nozzle)
-- **Perimeters / Walls:** `3` (or `4` for extra hinge stiffness)
+- **Perimeters / Walls:** `3` (gives ideal spring tension on the U-stand arms and camera clips!)
 - **Infill:** `20%` Gyroid or Grid
-- **Supports:** **OFF** (every overhang, chamfer, and teardrop pivot hole is engineered for support-free printing!)
-- **Bed size:** All 7 parts fit on a standard `220 × 220 mm` bed.
+- **Supports:** **OFF** — all 3 STLs fit together on a standard `220 × 220 mm` print bed.
+- **Color combo tip:** Print `01_catguard_body` + `02_back_cover` in **Matte Charcoal / Black** and `03_tilt_stand` in **Copper, Terracotta, or Warm Amber**!
 
 ---
 
 ## Hardware Needed
 
-- **5× M3×20 mm screws + 5× M3 hex nuts** (4× lid-to-base, 1× camera tilt hinge)
-- **1× M3×12 mm screw + 1× M3 hex nut** (360° pan swivel pivot; tighten for desired rotation friction)
-- *(Optional)* **4–8× M2×6 / M2×8 mm screws** to fasten the LLM630 and SC850SL PCBs (both bays also work screwless via locating bosses + lid/backplate clamping!)
-- **1× USB-C (male) to USB-A (female) OTG adapter** to plug the Honkyob H002 into the LLM630's `USB-OTG` port
-- *(Optional)* Two small **3M Command Strips** or silicone feet for the bottom recesses (extra cat-swat protection!)
+- **0 screws, 0 bolts, 0 nuts!**
+- **1× USB-C (male) to USB-A (female) OTG adapter** to plug the Honkyob H002 into the LLM630's `USB-OTG` port.
+- *(Optional)* Two **3M Command Strips** or thin silicone feet in the recessed bottom pockets of `03_tilt_stand.stl`.
 
 ---
 
-## Assembly Steps
+## 2-Minute Tool-Free Assembly
 
-1. **Pre-load captive M3 nuts:**
-   - Slide 4× M3 hex nuts into the 4 side-entry nut slots on the outer screw ears of `01_base.stl`.
-   - Press 1× M3 hex nut into the underside center pocket of `02_lid.stl`.
-   - Press 1× M3 hex nut into `06_thumb_knob.stl`.
-2. **Attach swivel yoke to lid:**
-   - Drop `03_swivel_yoke.stl` into the recessed circular seat on top of `02_lid.stl`, drop an **M3×12 mm** screw down through the center between the prongs into the captive nut underneath, and tighten until it swivels smoothly with firm resistance.
-3. **Mount SC850SL camera right-side-up:**
-   - **Check orientation:** Look for the small white **human-figure icon** on the front-left of the SC850SL PCB (legs down, head up) and match it to the embossed `▲` arrow inside the top wall of `04_cam_pod.stl`.
-   - Connect the 200 mm FPC ribbon (`SENSOR Facing Up`) to the back of the SC850SL so the ribbon exits downward, slide the lens barrel through `04_cam_pod.stl`, and attach `05_cam_back.stl` (4× M2×8 screws or snug friction-fit) with the ribbon exiting smoothly out the bottom slot.
-4. **Mount camera pod to tilt yoke:**
-   - Slide the camera pod's lower tongue between the prongs of `03_swivel_yoke.stl`.
-   - Insert an **M3×20 mm** screw from the right prong and thread `06_thumb_knob.stl` onto the left side.
-5. **Install LLM630 & Honkyob H002 in `01_base.stl`:**
-   - Drop the **LLM630 Compute Kit** onto the 4× M2 standoffs in the rear bay (USB-C ports on the **left**, RJ45 + SMA on the **right**, `CAM` FPC connector facing the **back**). Optionally secure with M2×6 screws.
-   - Plug the other end of the 200 mm FPC cable (`BOARD Facing Out`) into the `CAM` 30-pin slot.
-   - Drop the **Honkyob H002** into the front acoustic bay (grille facing forward), route its cord out the open-top left side notch, and wrap any excess cord neatly around the twin rear cleats.
-6. **Close the lid & wire up:**
-   - Lower `02_lid.stl` over the base (the open-bottom rear arch slides cleanly over the CAM FPC ribbon without unplugging it!) and fasten with 4× **M3×20 mm** screws.
-   - Screw on the 2.4 GHz **SMA Wi-Fi antenna** on the right.
-   - On the left: plug **5V 2A USB-C power** into **`USB-UART`** (front-left USB-C) and plug the **USB-C OTG adapter + Honkyob H002** into **`USB-OTG`** (back-left USB-C).
+1. **Snap in the SC850SL camera (upper front):**
+   - Connect the 200 mm FPC ribbon (`SENSOR Facing Up`) to the back of the SC850SL so the ribbon exits downward.
+   - Match the small white **human-figure icon** (upright) to the embossed `▲` triangle inside the top of the camera bay, slide the M16 lens straight through the front bezel onto the 4 locating pins, and press gently until the two side clips click behind the PCB.
+2. **Slide in the Honkyob H002 speaker (lower front):**
+   - Drop the pill speaker into the front lower cradle (perforated grille facing out the front window) and route its USB cord out the left port bay.
+3. **Seat the LLM630 Compute Kit (lower rear):**
+   - Feed the brass **SMA antenna stem** out the right-side bay first, then lower the LLM630 onto the rear rails & locating nubs (both USB-C ports on the **left**, RJ45 + SMA on the **right**, `CAM` FPC slot at the **back**).
+   - Plug the free end of the 200 mm FPC cable (`BOARD Facing Out`) into the `CAM` 30-pin slot — the ribbon curls smoothly completely inside the spacious upper-rear chamber!
+4. **Slide the back cover shut:**
+   - Slide `02_back_cover.stl` straight down the rear dovetail channels until it clicks flush at the top.
+5. **Snap into the tilt stand & plug in:**
+   - Gently flex the two arms of `03_tilt_stand.stl` apart by ~3 mm and snap the CatGuard body into the side circular sockets. Click it down to `-15°` or `-30°` to frame your kitchen counter!
+   - Screw on the **SMA Wi-Fi antenna** on the right, plug **5 V 2 A USB-C power** into **`USB-UART`** (front-left) and the **USB-C OTG adapter + Honkyob H002** into **`USB-OTG`** (back-left), and wind any extra speaker cord around the rear stand cleats.
 
 ---
 
-## Tweaking Dimensions
+## Customizing
 
-If your printer tolerances or speaker batch differ slightly, edit the top of [`catguard_enclosure.scad`](catguard_enclosure.scad) (`TOL`, `SPK_W`, `SPK_H`, `SPK_D`) and re-run:
-
-```bash
-./build_stls.sh
-```
+Edit `LOGO_TEXT`, `INCLUDE_CAT_EARS`, `SPK_W` / `SPK_H` / `SPK_D`, or `TOL` at the top of [`catguard_enclosure.scad`](catguard_enclosure.scad) and run `./build_stls.sh`.

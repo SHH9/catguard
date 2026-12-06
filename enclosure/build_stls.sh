@@ -6,19 +6,16 @@ SCAD="$DIR/catguard_enclosure.scad"
 STL_DIR="$DIR/stl"
 IMG_DIR="$DIR/renders"
 
+rm -f "$STL_DIR"/*.stl "$IMG_DIR"/*.png
 mkdir -p "$STL_DIR" "$IMG_DIR"
 
 PARTS=(
-  "01_base:base"
-  "02_lid:lid"
-  "03_swivel_yoke:yoke"
-  "04_cam_pod:cam_pod"
-  "05_cam_back:cam_back"
-  "06_thumb_knob:thumb_knob"
-  "07_standalone_foot:standalone_foot"
+  "01_catguard_body:body"
+  "02_back_cover:back_cover"
+  "03_tilt_stand:stand"
 )
 
-echo "=== Exporting ready-to-slice STL files ==="
+echo "=== Exporting 3 ready-to-slice, zero-screw STL files ==="
 for entry in "${PARTS[@]}"; do
   fname="${entry%%:*}"
   part="${entry##*:}"
@@ -34,23 +31,23 @@ if command -v xvfb-run >/dev/null 2>&1; then
 fi
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=0' -D 'PREVIEW_TILT=-15' \
-  --camera=0,0,46,74,0,355,220 -o "$IMG_DIR/assembly_hero.png" "$SCAD"
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_TILT=-15' \
+  --camera=0,0,58,76,0,355,270 -o "$IMG_DIR/assembly_hero.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=14' -D 'PREVIEW_TILT=-20' \
-  --camera=0,0,48,64,0,330,255 -o "$IMG_DIR/assembly_front.png" "$SCAD"
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_TILT=-15' \
+  --camera=0,0,58,68,0,322,285 -o "$IMG_DIR/assembly_front.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=14' -D 'PREVIEW_TILT=-20' \
-  --camera=0,0,48,64,0,140,255 -o "$IMG_DIR/assembly_rear.png" "$SCAD"
+  -D 'PART="assembly"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_TILT=-15' \
+  --camera=0,0,58,68,0,142,285 -o "$IMG_DIR/assembly_rear.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
-  -D 'PART="exploded"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_PAN=0' -D 'PREVIEW_TILT=0' \
-  --camera=0,0,58,64,0,325,350 -o "$IMG_DIR/assembly_exploded.png" "$SCAD"
+  -D 'PART="cutaway"' -D 'SHOW_HARDWARE_MOCKUP=true' -D 'PREVIEW_TILT=0' \
+  --camera=0,0,58,72,0,75,280 -o "$IMG_DIR/assembly_cutaway.png" "$SCAD"
 
 $XVFB openscad --autocenter --viewall --imgsize=1200,900 --colorscheme=Tomorrow \
   -D 'PART="print_plate"' \
-  --camera=10,0,0,48,0,340,340 -o "$IMG_DIR/print_plate.png" "$SCAD"
+  --camera=0,10,0,48,0,340,360 -o "$IMG_DIR/print_plate.png" "$SCAD"
 
 ls -lh "$STL_DIR"/*.stl "$IMG_DIR"/*.png
