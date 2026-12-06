@@ -449,4 +449,15 @@ def test_home_assistant_webhook_delivery(tmp_path: Path) -> None:
         server.server_close()
 
 
+def test_parse_aplay_usb_device() -> None:
+    from catguard.audio import parse_aplay_usb_device
 
+    sample = """
+**** List of PLAYBACK Hardware Devices ****
+card 0: axeraaudio [axera-audio], device 0: axera-codec axera-codec-0 []
+  Subdevices: 1/1
+card 1: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]
+  Subdevices: 1/1
+"""
+    assert parse_aplay_usb_device(sample) == (1, 0)
+    assert parse_aplay_usb_device("card 0: axeraaudio [axera-audio], device 0: codec") is None

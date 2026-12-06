@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +22,19 @@ from typing import Callable
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+_APLAY_CARD_RE = re.compile(r"^card\s+(\d+):\s+.*,\s+device\s+(\d+):\s+(.*)$", re.IGNORECASE)
+
+
+def parse_aplay_usb_device(aplay_output: str) -> tuple[int, int] | None:
+    """Return (card, device) for the first USB playback audio device in `aplay -l` output."""
+    for line in aplay_output.splitlines():
+        m = _APLAY_CARD_RE.match(line.strip())
+        if not m:
+            continue
+        if "usb" in line.lower():
+            return int(m.group(1)), int(m.group(2))
+    return None
 
 SAMPLE_RATE = 48000
 SYNTH_VERSION = "2"
@@ -280,12 +294,22 @@ class HissAudioPlayer:
         self.on_play = on_play
         self._lock = threading.Lock()
         self._active_proc: subprocess.Popen | None = None
+        self._configured_usb_cards: set[int] = set()
+        self._detected_alsa_device: str | None = None
         self._backend = self._detect_backend()
+        if self._backend == "aplay" and not self.alsa_device:
+            self._resolve_alsa_device()
         self._ensure_builtin_sounds()
 
     @property
     def backend_name(self) -> str:
-        return self._backend or "none (web-only)"
+        if not self._backend:
+            return "none (web-only)"
+        if self._backend == "aplay":
+            dev = self.alsa_device or self._detected_alsa_device
+            if dev:
+                return f"aplay ({dev})"
+        return self._backend
 
     @property
     def custom_wav_path(self) -> Path:
@@ -298,6 +322,50 @@ class HissAudioPlayer:
         for cmd in ("aplay", "paplay", "afplay", "ffplay"):
             if shutil.which(cmd):
                 return cmd
+        return None
+
+    def _ensure_usb_mixer_max(self, card: int) -> None:
+        """Unmute and set ALSA mixer to 100% for knobless USB speakers (e.g. Honkyob H002)."""
+        if card in self._configured_usb_cards or not shutil.which("amixer"):
+            return
+        self._configured_usb_cards.add(card)
+        for control in ("PCM", "Speaker", "Master", "Headphone"):
+            try:
+                subprocess.run(
+                    ["amixer", "-q", "-c", str(card), "sset", control, "100%", "unmute"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                    check=False,
+                )
+            except Exception:
+                pass
+
+    def _resolve_alsa_device(self) -> str | None:
+        if self.alsa_device:
+            return self.alsa_device
+        if self._backend != "aplay":
+            return None
+        try:
+            res = subprocess.run(
+                ["aplay", "-l"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            found = parse_aplay_usb_device(res.stdout or "")
+            if found is not None:
+                card, dev = found
+                device_str = f"plughw:{card},{dev}"
+                if device_str != self._detected_alsa_device:
+                    logger.info("Auto-detected USB audio speaker on ALSA %s", device_str)
+                self._detected_alsa_device = device_str
+                self._ensure_usb_mixer_max(card)
+                return device_str
+            self._detected_alsa_device = None
+        except Exception:
+            pass
         return None
 
     def _ensure_builtin_sounds(self) -> None:
@@ -414,8 +482,9 @@ class HissAudioPlayer:
     def _build_cmd(self, wav_path: Path) -> list[str] | None:
         if self._backend == "aplay":
             cmd = ["aplay", "-q"]
-            if self.alsa_device:
-                cmd.extend(["-D", self.alsa_device])
+            device = self._resolve_alsa_device()
+            if device:
+                cmd.extend(["-D", device])
             cmd.append(str(wav_path))
             return cmd
         if self._backend == "paplay":
