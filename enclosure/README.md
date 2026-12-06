@@ -12,12 +12,14 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 
 ## Why This Design Works So Cleanly
 
+- **Built-in printed front acoustic grille:** Sleek vertical slats (~55% open acoustic area, framed in a subtle recessed pill bezel) mask the black Honkyob H002 cleanly when printed in **Matte White** while letting deterrent sounds project unmuffled.
+- **Easy USB-C + OTG cable access:** Extra-wide left port bay (`36 × 22 mm`, `14+ mm` clear behind the tilt arm across all tilt angles) fits both your **5 V USB-C power cord (`USB-UART`)** and **USB-C → USB-A OTG adapter (`USB-OTG`)** effortlessly, plus a dedicated bottom-left **rear cord exit notch** in the back cover routes the speaker wire straight to the stand's rear cord-wrap cleats.
 - **Zero exposed ribbon cables:** The 200 mm 30-pin FPC cable loops gently **100% inside** the spacious rear chamber between the LLM630 and SC850SL — zero bending/flexing when you tilt, zero cat-chewing hazard!
 - **Zero screws, zero bolts, zero nuts:**
   - **SC850SL camera** drops onto 4× built-in locating pins + 2× compliant snap clips.
-  - **Honkyob H002 speaker** slides into its front acoustic cradle (100% open pill grille) behind 2× retaining tabs.
+  - **Honkyob H002 speaker** slides into its front acoustic cradle behind 2× retaining tabs.
   - **LLM630 Compute Kit** sits on built-in horizontal rails + locating nubs, gently locked in by tabs on the back cover.
-  - **Back cover** slides smoothly down in 45° dovetail channels with a top click-detent.
+  - **Back cover** slides smoothly down in 45° dovetail channels with a side click-detent.
   - **Tilt stand** snaps onto recessed side sockets with **15° click-detent locking stops** (`-40°` down to `+25°` up!).
 
 ---
@@ -26,15 +28,15 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 
 | File | Description | Pre-Oriented Print Face | Supports |
 | --- | --- | --- | --- |
-| `stl/01_catguard_body.stl` | Unified "Stealth Cat" shell (sculpted ears, front `— CATGUARD —` chin, cheek whiskers, open speaker grille, zero-vignette camera bezel, top chimney vents, internal mounts & recessed 15° side tilt sockets) | Flat on front face | **None** |
-| `stl/02_back_cover.stl` | Tool-free slide-in dovetail rear cover with top thumb-pull notch, microSD slot, rear vents & internal PCB hold-downs | Flat on back face | **None** |
+| `stl/01_catguard_body.stl` | Unified "Stealth Cat" shell (sculpted ears, front `— CATGUARD —` chin, cheek whiskers, **printed slatted speaker grille**, zero-vignette camera bezel, wide USB-C/OTG & RJ45/SMA bays, top chimney vents & 15° side tilt sockets) | Flat on front face | **None** |
+| `stl/02_back_cover.stl` | Tool-free slide-in dovetail rear cover with top thumb-pull notch, **rear speaker cord exit slot**, microSD slot, rear vents & internal PCB hold-downs | Flat on back face | **None** |
 | `stl/03_tilt_stand.stl` | Wide anti-tip countertop U-cradle with flexible 15° click-detent tilt arms, rear USB cord-wrap cleats & bottom Command Strip recesses | Flat on desk base | **None** |
 
 ---
 
 ## Recommended Print Settings
 
-- **Material:** **PETG** (ideal for springy zero-screw snap clips + direct kitchen sun; PLA also works well)
+- **Material:** **Matte White PETG** (ideal for springy zero-screw snap clips + direct kitchen sun + hiding the black speaker cleanly; Matte White PLA also looks great!)
 - **Layer height:** `0.20 mm` (`0.4 mm` nozzle)
 - **Perimeters / Walls:** `3` (gives ideal spring tension on the U-stand arms and camera clips!)
 - **Infill:** `20%` Gyroid or Grid

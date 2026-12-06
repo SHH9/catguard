@@ -95,10 +95,10 @@ PCB_Y_CTR    = 52.4;                    // LLM630 PCB spans Y = 37.4 .. 67.4 (RJ
 
 // ============================================================================
 // Zero-Screw Click-Detent Side Tilt Pivots (15 deg stops: -40 .. +25 deg!)
-// Placed forward at Y=22 mm over the 90 g speaker so ALL rear ports (dual USB-C,
-// RJ45, and SMA Wi-Fi antenna at Y=42..69 mm) sit 100% unobstructed behind the arms!
+// Placed forward at Y=19 mm over the 90 g speaker so ALL rear ports (dual USB-C,
+// OTG adapter, RJ45, and SMA Wi-Fi antenna) have wide-open clearance behind arms!
 // ============================================================================
-PIVOT_Y      = 22.0;  // Centered over heavy front speaker, well ahead of SMA/USB-C!
+PIVOT_Y      = 19.0;  // Forward pivot -> generous USB-C & SMA cable clearance at all angles!
 PIVOT_Z      = 47.0;  // Mid-height balance point
 SOCKET_D     = 20.4;  // Recessed female detent socket diameter in body side walls
 SOCKET_DEPTH = 2.4;   // Socket recess depth
@@ -314,27 +314,41 @@ module part_body() {
             rotate([-90, 0, 0])
             cylinder(d1=CAM_BEZEL_D + 2.8, d2=CAM_BEZEL_D, h=1.45);
 
-        // --- FRONT FACE: Honkyob H002 Open Acoustic Pill Grille Window ---
-        // Stadium opening 73.0 x 39.2 mm centered on speaker (100% open sound, solid 3.5 mm lip!)
+        // --- FRONT FACE: Printed Sleek Slatted Acoustic Speaker Grille ---
+        // Masks the black Honkyob H002 cleanly inside a white enclosure while keeping
+        // ~55% open acoustic area so high-frequency deterrents project unmuffled!
+        // Prints 100% flat on the build plate (Z_print = 0) with ZERO supports!
+        // 1. Subtle recessed 0.65 mm pill frame around the grille
+        translate([0, -0.08, SPK_Z0 + SPK_H/2])
+            rotate([-90, 0, 0])
+            linear_extrude(height=0.75)
+            difference() {
+                hull() {
+                    translate([-(SPK_BEZEL_W/2 - 19.5), 0]) circle(r=20.0);
+                    translate([ (SPK_BEZEL_W/2 - 19.5), 0]) circle(r=20.0);
+                }
+                hull() {
+                    translate([-(SPK_BEZEL_W/2 - 19.5), 0]) circle(r=18.6);
+                    translate([ (SPK_BEZEL_W/2 - 19.5), 0]) circle(r=18.6);
+                }
+            }
+        // 2. Through-wall vertical acoustic slots (2.4 mm slots on 4.2 mm pitch, clipped cleanly to pill)
         translate([0, -0.5, SPK_Z0 + SPK_H/2])
             rotate([-90, 0, 0])
             linear_extrude(height=WALL_F + 1.5)
-            hull() {
-                translate([-(SPK_BEZEL_W/2 - 19.2), 0]) circle(r=19.2);
-                translate([ (SPK_BEZEL_W/2 - 19.2), 0]) circle(r=19.2);
-            }
-        // Subtle outer 45 deg acoustic bezel chamfer
-        translate([0, -0.05, SPK_Z0 + SPK_H/2])
-            rotate([-90, 0, 0])
-            linear_extrude(height=1.1, scale=0.96)
-            hull() {
-                translate([-(SPK_BEZEL_W/2 - 19.2), 0]) circle(r=20.2);
-                translate([ (SPK_BEZEL_W/2 - 19.2), 0]) circle(r=20.2);
+            intersection() {
+                hull() {
+                    translate([-(SPK_BEZEL_W/2 - 18.2), 0]) circle(r=18.0);
+                    translate([ (SPK_BEZEL_W/2 - 18.2), 0]) circle(r=18.0);
+                }
+                union() {
+                    for (gx = [-33.6 : 4.2 : 33.6]) {
+                        translate([gx, 0]) rrect_2d(2.4, 37.0, r=1.1);
+                    }
+                }
             }
 
         // --- SLIDE-IN DOVETAIL CHANNELS FOR ZERO-SCREW BACK COVER (`02_back_cover.stl`) ---
-        // Open at the TOP edge of the rear opening so `02_back_cover.stl` slides smoothly down!
-        // Uses 45 deg chamfered undercut (zero overhangs when printed on front face!)
         for (sx = [-1, 1]) {
             translate([sx * (CAV_X/2), CAV_Y_BACK - 0.1, WALL_TB])
                 linear_extrude(height=BODY_H)
@@ -349,17 +363,15 @@ module part_body() {
         translate([0, CAV_Y_BACK + (BACK_T + 0.3)/2 - 0.1, BODY_H - WALL_TB - 0.5])
             cube([CAV_X + 4.0, BACK_T + 0.4, WALL_TB + 2.0], center=true);
 
-        // --- LEFT WALL: Open-Back Dual USB-C + Honkyob H002 Speaker Cord Exit Bay ---
-        // Open all the way to CAV_Y_BACK so it prints with ZERO bridges/supports!
-        // Covers speaker cord exit (Y=33..38) + USB-UART & USB-OTG (Y=39..67, Z=6.5..22.0)
-        translate([-BODY_W/2 - 1.0, 33.5, PCB_Z0 - 2.6])
-            cube([WALL_SIDE + 2.5, BODY_D - 33.5 + 1.0, 16.5]);
+        // --- LEFT WALL: Extra-Generous Open-Back Dual USB-C + OTG Adapter Access Bay ---
+        // Wide open from Y = 33.5 .. BODY_D, Z = 5.5 .. 27.5 (22 mm tall!) so chunky
+        // USB-C power boots and USB-C-to-USB-A OTG adapters plug/unplug effortlessly!
+        translate([-BODY_W/2 - 1.0, 33.5, PCB_Z0 - 3.6])
+            cube([WALL_SIDE + 2.5, BODY_D - 33.5 + 1.0, 22.0]);
 
         // --- RIGHT WALL: Open-Back RJ45 Ethernet + SMA Wi-Fi Antenna Bay ---
-        // Open to rear edge so it prints with ZERO bridges/supports!
-        // Covers SMA (Y=38..52) + RJ45 (Y=52..69.5, Z=5.0..25.0)
         translate([BODY_W/2 - WALL_SIDE - 1.5, 36.5, PCB_Z0 - 4.0])
-            cube([WALL_SIDE + 2.5, BODY_D - 36.5 + 1.0, 20.5]);
+            cube([WALL_SIDE + 2.5, BODY_D - 36.5 + 1.0, 22.5]);
 
         // --- TOP ROOF: Wide-Open Chimney Exhaust Vents Directly Over AX630C Heatsink ---
         for (vx = [-28, -20, -12, -4, 4, 12, 20, 28]) {
@@ -507,6 +519,11 @@ module part_back_cover() {
         translate([0, cov_h + 1.5, -0.5])
             cylinder(d=14.0, h=BACK_T + 1.5);
 
+        // Dedicated Honkyob H002 USB cord rear exit notch (bottom-left of back cover!)
+        // Routes the speaker wire straight back to the stand cord-wrap cleats & USB-OTG!
+        translate([-30.0, 5.5, -0.5])
+            rbox(9.0, 12.0, BACK_T + 1.5, r=3.5);
+
         // microSD card access slot (X = +3 .. +21, Z_body = 6.2 .. 9.6)
         translate([12.0, (PCB_Z0 - 1.2) - WALL_TB, -0.5])
             rbox(18.5, 4.2, BACK_T + 1.5, r=1.0);
@@ -517,7 +534,7 @@ module part_back_cover() {
                 rbox(4.2, 44.0, BACK_T + 1.5, r=1.6);
         }
         // Lower rear air intake slots (above microSD / LLM630)
-        for (vx = [-28, -18, -8, 22, 30]) {
+        for (vx = [-18, -8, 22, 30]) {
             translate([vx, 18.0, -0.5])
                 rbox(4.2, 14.0, BACK_T + 1.5, r=1.6);
         }
@@ -537,10 +554,10 @@ module part_back_cover() {
 // ============================================================================
 module part_stand() {
     base_w = STAND_GAP + 2 * STAND_ARM_T + 10.0; // 109.0 mm wide anti-tip foot
-    base_d = 82.0;                               // 82.0 mm deep anti-tip foot
+    base_d = 84.0;                               // 84.0 mm deep anti-tip foot
     arm_x  = STAND_GAP/2 + STAND_ARM_T/2;        // +/-47.4 mm arm center
-    arm_w  = 21.5;                               // Sleek arms (clears SMA/USB-C by 10+ mm!)
-    base_y_off = 12.0;                           // Shift desk footprint slightly back for balanced CG
+    arm_w  = 21.0;                               // Sleek arms (clears USB-C & SMA by 14+ mm!)
+    base_y_off = 15.0;                           // Balanced countertop footprint under CG
 
     difference() {
         union() {
@@ -636,24 +653,23 @@ module part_body_complete() {
 }
 
 // ============================================================================
-// Assemblies, Cutaway & Print Plate Layouts
+// Assemblies, Cutaway & Print Plate Layouts (Matte White + Warm Accent Preview!)
 // ============================================================================
 module render_assembly(explode=0, cutaway=false) {
-    // 3. Click-Detent Tilt Stand (resting on Z=0 counter)
-    color([0.84, 0.48, 0.20])
+    // 3. Click-Detent Tilt Stand (Matte White / Warm Stone accent)
+    color([0.84, 0.85, 0.87])
         part_stand();
 
-    // 1 & 2. Unibody CatGuard Body + Slide-In Back Cover (tilted around PIVOT!)
+    // 1 & 2. Unibody CatGuard Body + Slide-In Back Cover (Crisp Matte White!)
     translate([0, 0, STAND_PIVOT_Z + explode * 32])
     rotate([-PREVIEW_TILT, 0, 0])
     translate([0, -PIVOT_Y, -PIVOT_Z]) {
         difference() {
             union() {
-                color([0.21, 0.24, 0.29])
+                color([0.95, 0.95, 0.96])
                     part_body_complete();
 
-                // Back cover seated flush inside rear dovetail grooves
-                color([0.29, 0.33, 0.39])
+                color([0.91, 0.92, 0.94])
                     translate([0, BODY_D, WALL_TB + explode * 36])
                         rotate([90, 0, 0])
                             part_back_cover();
@@ -670,19 +686,16 @@ module render_assembly(explode=0, cutaway=false) {
 
 module render_print_plate() {
     // All 3 ZERO-SCREW, SUPPORT-FREE parts laid flat on a standard 220x220 mm bed!
-    // 1. Main Body lying flat on its FRONT FACE (Y=0 -> Z_print=0!)
-    color([0.21, 0.24, 0.29])
+    color([0.95, 0.95, 0.96])
         translate([-56, -10, 0])
             rotate([90, 0, 0])
                 part_body_complete();
 
-    // 2. Slide-in Back Cover lying flat on its back face
-    color([0.29, 0.33, 0.39])
+    color([0.91, 0.92, 0.94])
         translate([56, -98, 0])
             part_back_cover();
 
-    // 3. Click-Detent Tilt Stand lying flat on its wide desk base
-    color([0.84, 0.48, 0.20])
+    color([0.84, 0.85, 0.87])
         translate([0, 56, 0])
             part_stand();
 }
