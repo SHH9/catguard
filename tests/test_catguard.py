@@ -461,3 +461,46 @@ card 1: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]
 """
     assert parse_aplay_usb_device(sample) == (1, 0)
     assert parse_aplay_usb_device("card 0: axeraaudio [axera-audio], device 0: codec") is None
+
+
+def test_libusb_uac_abi_and_pcm_prep(tmp_path: Path) -> None:
+    import ctypes
+    from catguard.audio import generate_hiss_wav
+    from catguard.usb_audio import (
+        ISO_DESC_OFFSET,
+        LibusbUacSpeaker,
+        _LibusbConfigDescriptor,
+        _LibusbEndpointDescriptor,
+        _LibusbInterface,
+        _LibusbInterfaceDescriptor,
+        _LibusbIsoPacketDescriptor,
+        _LibusbTransferHeader,
+        parse_uac_format_descriptor,
+        prepare_uac_pcm,
+    )
+
+    # Exact 64-bit Linux LP64 libusb-1.0 ABI check
+    assert ctypes.sizeof(_LibusbIsoPacketDescriptor) == 12
+    assert ctypes.sizeof(_LibusbEndpointDescriptor) == 32
+    assert ctypes.sizeof(_LibusbInterfaceDescriptor) == 40
+    assert ctypes.sizeof(_LibusbInterface) == 16
+    assert ctypes.sizeof(_LibusbConfigDescriptor) == 40
+    assert _LibusbTransferHeader.num_iso_packets.offset == 56
+    assert ISO_DESC_OFFSET == 60
+
+    # Honkyob H002 (Jieli 3654:4755) UAC1 FORMAT_TYPE_I descriptor: 2ch, 16-bit, 48000 Hz
+    desc = bytes([0x0B, 0x24, 0x02, 0x01, 0x02, 0x02, 0x10, 0x01, 0x80, 0xBB, 0x00])
+    assert parse_uac_format_descriptor(desc) == (2, 16, [48000])
+
+    # Prepare stereo 48 kHz PCM from mono 48 kHz WAV
+    wav_path = generate_hiss_wav("air_canister_crack", tmp_path / "test.wav")
+    pcm = prepare_uac_pcm(wav_path, volume=0.8, target_channels=2, target_rate=48000)
+    # 0.62s + 0.04s lead + 0.07s tail = 0.73s * 48000 * 4 bytes/frame
+    assert len(pcm) > 48000 * 4 * 0.7
+    assert len(pcm) % 4 == 0
+
+    # Real libusb init/discover should never crash even with zero USB speakers attached
+    spk = LibusbUacSpeaker()
+    if spk.available:
+        assert spk.discover() is None
+

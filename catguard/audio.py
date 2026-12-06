@@ -296,20 +296,38 @@ class HissAudioPlayer:
         self._active_proc: subprocess.Popen | None = None
         self._configured_usb_cards: set[int] = set()
         self._detected_alsa_device: str | None = None
+        self._libusb_speaker = None
+        self._detected_libusb_label: str | None = None
         self._backend = self._detect_backend()
-        if self._backend == "aplay" and not self.alsa_device:
-            self._resolve_alsa_device()
+        if not self.alsa_device:
+            self._init_libusb_speaker()
+            if self._backend == "aplay":
+                self._resolve_alsa_device()
         self._ensure_builtin_sounds()
+
+    def _init_libusb_speaker(self) -> None:
+        try:
+            from .usb_audio import LibusbUacSpeaker
+
+            spk = LibusbUacSpeaker()
+            if spk.available:
+                self._libusb_speaker = spk
+                info = spk.discover()
+                if info is not None:
+                    self._detected_libusb_label = info.label
+                    logger.info("Detected userspace USB speaker %s via libusb-1.0", info.label)
+        except Exception as exc:
+            logger.debug("libusb USB speaker probe skipped: %s", exc)
 
     @property
     def backend_name(self) -> str:
-        if not self._backend:
-            return "none (web-only)"
-        if self._backend == "aplay":
-            dev = self.alsa_device or self._detected_alsa_device
-            if dev:
-                return f"aplay ({dev})"
-        return self._backend
+        if self.alsa_device:
+            return f"aplay ({self.alsa_device})" if self._backend == "aplay" else (self._backend or "none (web-only)")
+        if self._detected_alsa_device:
+            return f"aplay ({self._detected_alsa_device})"
+        if self._detected_libusb_label:
+            return f"libusb-uac1 ({self._detected_libusb_label})"
+        return self._backend or "none (web-only)"
 
     @property
     def custom_wav_path(self) -> Path:
@@ -409,7 +427,7 @@ class HissAudioPlayer:
             except Exception:
                 logger.exception("on_play callback failed")
 
-        if vol <= 0.01 or not self._backend:
+        if vol <= 0.01 or (not self._backend and not self._libusb_speaker):
             return chosen_name
 
         threading.Thread(
@@ -421,6 +439,11 @@ class HissAudioPlayer:
         return chosen_name
 
     def stop(self) -> None:
+        if self._libusb_speaker is not None:
+            try:
+                self._libusb_speaker.stop()
+            except Exception:
+                pass
         with self._lock:
             if self._active_proc and self._active_proc.poll() is None:
                 try:
@@ -452,9 +475,24 @@ class HissAudioPlayer:
             return src, False
 
     def _play_worker(self, wav_path: Path, volume: float) -> None:
+        # 1. If no explicit ALSA device override and no kernel ALSA USB card,
+        #    prefer direct userspace libusb UAC1 streaming (e.g. Honkyob H002 on LLM630!)
+        alsa_dev = self._resolve_alsa_device() if self._backend == "aplay" else None
+        if not self.alsa_device and not alsa_dev and self._libusb_speaker is not None:
+            try:
+                if self._libusb_speaker.play_wav(wav_path, volume=volume):
+                    info = self._libusb_speaker._cached_info
+                    if info is not None:
+                        self._detected_libusb_label = info.label
+                    return
+                self._detected_libusb_label = None
+            except Exception as exc:
+                logger.debug("libusb USB speaker play skipped: %s", exc)
+
+        # 2. Standard ALSA / system audio playback
         play_path, is_temp = self._scale_wav(wav_path, volume)
         try:
-            cmd = self._build_cmd(play_path)
+            cmd = self._build_cmd(play_path, alsa_device_override=alsa_dev)
             if not cmd:
                 return
             with self._lock:
@@ -479,10 +517,10 @@ class HissAudioPlayer:
                 except Exception:
                     pass
 
-    def _build_cmd(self, wav_path: Path) -> list[str] | None:
+    def _build_cmd(self, wav_path: Path, alsa_device_override: str | None = None) -> list[str] | None:
         if self._backend == "aplay":
             cmd = ["aplay", "-q"]
-            device = self._resolve_alsa_device()
+            device = alsa_device_override if alsa_device_override is not None else self._resolve_alsa_device()
             if device:
                 cmd.extend(["-D", device])
             cmd.append(str(wav_path))
