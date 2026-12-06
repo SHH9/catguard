@@ -104,7 +104,7 @@ def detection_in_zone(
     return bbox_polygon_overlap_ratio(det, zone.points, grid=5) >= overlap_threshold
 
 
-ANIMAL_LABELS: tuple[str, ...] = ("cat", "dog", "bear", "teddy bear", "bird", "sheep")
+ANIMAL_LABELS: tuple[str, ...] = ("cat", "dog", "bear", "bird", "sheep")
 
 
 def evaluate_zones(

@@ -98,6 +98,7 @@ class CatGuardEngine:
         stackflow_port: int = 10001,
         stackflow_device: str = "axera_single_sc850sl",
         stackflow_model: str = "yolo11n-npu1",
+        stackflow_axmodel: str | None = None,
         webcam_model: str = "yolo11n.pt",
         alsa_device: str | None = None,
     ) -> None:
@@ -123,6 +124,7 @@ class CatGuardEngine:
             stackflow_port=stackflow_port,
             stackflow_device=stackflow_device,
             stackflow_model=stackflow_model,
+            stackflow_axmodel=stackflow_axmodel,
             webcam_model=webcam_model,
         )
 
@@ -169,6 +171,7 @@ class CatGuardEngine:
         stackflow_port: int,
         stackflow_device: str,
         stackflow_model: str,
+        stackflow_axmodel: str | None,
         webcam_model: str,
     ) -> VisionBackend:
         req = mode.lower().strip()
@@ -194,6 +197,8 @@ class CatGuardEngine:
                 port=stackflow_port,
                 device=stackflow_device,
                 model=stackflow_model,
+                axmodel_path=stackflow_axmodel,
+                models_dir=self.data_dir / "models",
             )
         if req == "webcam":
             return WebcamBackend(source=camera_source, model_name=webcam_model)

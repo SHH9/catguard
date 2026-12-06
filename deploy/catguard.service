@@ -13,6 +13,7 @@ Environment=CATGUARD_STACKFLOW_DEVICE=axera_single_sc850sl
 Environment=CATGUARD_STACKFLOW_MODEL=yolo11n-npu1
 Environment=CATGUARD_DATA_DIR=/var/lib/catguard
 Environment=CATGUARD_PORT=8080
+Environment=LD_LIBRARY_PATH=/soc/lib:/opt/m5stack/lib:/usr/lib
 # Uncomment to target a USB speaker explicitly (check `aplay -l`):
 # Environment=CATGUARD_ALSA_DEVICE=plughw:1,0
 ExecStart=/opt/catguard/.venv/bin/python -m catguard

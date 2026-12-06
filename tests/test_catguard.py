@@ -325,3 +325,52 @@ def test_stackflow_320_defaults_and_box_parsing() -> None:
     assert abs(dets[0].x2 - 0.6) < 1e-6
     assert abs(dets[0].y2 - 0.8) < 1e-6
 
+
+def test_axengine_yolo_6head_and_3head_decoding() -> None:
+    from catguard.backends.axengine_yolo import COCO_NAMES, decode_yolo_outputs
+
+    cat_idx = COCO_NAMES.index("cat")
+
+    # Simulate a 640x360 camera frame letterboxed (scale=1.0) into 640x640:
+    # Stride-32 grid is 20x20. Place a high-confidence "cat" at grid cell (gx=10, gy=5)
+    # anchor=(10.5, 5.5), DFL bin=2 on all 4 sides -> ltrb=(2, 2, 2, 2) ->
+    # x1=(10.5-2)*32=272, y1=(5.5-2)*32=112, x2=(10.5+2)*32=400, y2=(5.5+2)*32=240
+    # Normalized on 640x360: x1=272/640=0.425, y1=112/360=0.3111, x2=400/640=0.625, y2=240/360=0.6667
+    box8 = np.zeros((1, 80, 80, 64), dtype=np.float32)
+    cls8 = np.full((1, 80, 80, 80), -10.0, dtype=np.float32)
+    box16 = np.zeros((1, 40, 40, 64), dtype=np.float32)
+    cls16 = np.full((1, 40, 40, 80), -10.0, dtype=np.float32)
+    box32 = np.full((1, 20, 20, 64), -20.0, dtype=np.float32)
+    cls32 = np.full((1, 20, 20, 80), -10.0, dtype=np.float32)
+
+    # Peak DFL logit at bin=2 for each of the 4 sides (indices 2, 18, 34, 50)
+    for side in range(4):
+        box32[0, 5, 10, side * 16 + 2] = 20.0
+    cls32[0, 5, 10, cat_idx] = 2.0  # sigmoid(2.0) ~= 0.8808
+
+    # 1) 6-output layout (AXERA-TECH/YOLOv8)
+    dets6 = decode_yolo_outputs(
+        [box8, cls8, box16, cls16, box32, cls32],
+        orig_w=640,
+        orig_h=360,
+        scale=1.0,
+        score_threshold=0.25,
+    )
+    assert len(dets6) == 1
+    assert dets6[0].label == "cat"
+    assert dets6[0].confidence > 0.85
+    assert abs(dets6[0].x1 - 272.0 / 640.0) < 0.01
+    assert abs(dets6[0].y1 - 112.0 / 360.0) < 0.01
+    assert abs(dets6[0].x2 - 400.0 / 640.0) < 0.01
+    assert abs(dets6[0].y2 - 240.0 / 360.0) < 0.01
+
+    # 2) 3-output concatenated layout (YOLO11 / StackFlow)
+    c8 = np.concatenate([box8, cls8], axis=-1)
+    c16 = np.concatenate([box16, cls16], axis=-1)
+    c32 = np.concatenate([box32, cls32], axis=-1)
+    dets3 = decode_yolo_outputs([c8, c16, c32], orig_w=640, orig_h=360, scale=1.0, score_threshold=0.25)
+    assert len(dets3) == 1
+    assert dets3[0].label == "cat"
+    assert abs(dets3[0].x1 - dets6[0].x1) < 1e-4
+
+

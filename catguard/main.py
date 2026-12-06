@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="StackFlow YOLO model ('yolo11n-npu1' is required when SC850SL AI-ISP is active)",
     )
     p.add_argument(
+        "--axmodel",
+        default=os.environ.get("CATGUARD_AXMODEL"),
+        help="Optional path to 640x640 npu1 .axmodel (e.g. yolov8m_640x640_npu1.axmodel) for direct pyaxengine NPU inference",
+    )
+    p.add_argument(
         "--webcam-model",
         default=os.environ.get("CATGUARD_WEBCAM_MODEL", "yolo11n.pt"),
         help="Ultralytics YOLO weights for webcam mode",
@@ -87,6 +92,7 @@ def main(argv: list[str] | None = None) -> None:
         stackflow_port=args.stackflow_port,
         stackflow_device=args.stackflow_device,
         stackflow_model=args.stackflow_model,
+        stackflow_axmodel=args.axmodel,
         webcam_model=args.webcam_model,
         alsa_device=args.alsa_device,
     )

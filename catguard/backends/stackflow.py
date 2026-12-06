@@ -15,15 +15,44 @@ import logging
 import socket
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 
 from ..geometry import Detection
+from .axengine_yolo import AxEngineYoloDetector
 from .base import FramePacket, VisionBackend
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_AXMODEL_NAMES = (
+    "yolov8m_640x640_npu1.axmodel",
+    "yolov8s_640x640_npu1.axmodel",
+    "yolov8l_640x640_npu1.axmodel",
+    "yolo11s_640x640_npu1.axmodel",
+)
+
+
+def find_axmodel(explicit_path: str | Path | None = None, models_dir: Path | None = None) -> Path | None:
+    """Locate a 640x640 npu1 .axmodel if configured or installed in the models directory."""
+    if explicit_path:
+        p = Path(explicit_path)
+        if p.is_file():
+            return p
+    search_dirs = [d for d in (models_dir, Path("/var/lib/catguard/models")) if d is not None]
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for name in _DEFAULT_AXMODEL_NAMES:
+            cand = d / name
+            if cand.is_file():
+                return cand
+        for cand in sorted(d.glob("*npu1*.axmodel")):
+            if cand.is_file():
+                return cand
+    return None
 
 
 def probe_stackflow(host: str = "127.0.0.1", port: int = 10001, timeout: float = 0.6) -> bool:
@@ -36,7 +65,13 @@ def probe_stackflow(host: str = "127.0.0.1", port: int = 10001, timeout: float =
 
 
 class StackFlowBackend(VisionBackend):
-    """Real-time AX630C NPU YOLO11n + SC850SL AI-ISP backend via M5Stack StackFlow."""
+    """Real-time AX630C NPU YOLO + SC850SL AI-ISP backend via M5Stack StackFlow.
+
+    When a 640x640 npu1 .axmodel (e.g. yolov8m_640x640_npu1.axmodel) and
+    `axengine` are available, streams crisp 640x360 frames from `llm-camera`
+    (with AI-ISP enabled) and runs 640x640 W8A16 inference directly on the
+    AX630C NPU. Otherwise automatically falls back to `llm-yolo` at 320x320.
+    """
 
     name = "stackflow"
 
@@ -50,6 +85,8 @@ class StackFlowBackend(VisionBackend):
         frame_height: int = 320,
         rtsp_codec: str = "h264",
         pron_threshold: float = 0.25,
+        axmodel_path: str | Path | None = None,
+        models_dir: Path | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -59,6 +96,7 @@ class StackFlowBackend(VisionBackend):
         self.frame_height = frame_height
         self.rtsp_codec = rtsp_codec
         self.pron_threshold = pron_threshold
+        self.axmodel_path = find_axmodel(axmodel_path, models_dir)
 
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -67,6 +105,11 @@ class StackFlowBackend(VisionBackend):
         self._latest_packet: FramePacket | None = None
         self._connected = False
         self._last_error: str | None = None
+        self._axengine_error: str | None = None
+        self._active_engine = "stackflow-llm-yolo"
+        self._active_model = self.model
+        self._active_frame_w = self.frame_width
+        self._active_frame_h = self.frame_height
         self._camera_work_id: str | None = None
         self._yolo_work_id: str | None = None
         self._yolo_packets = 0
@@ -95,11 +138,13 @@ class StackFlowBackend(VisionBackend):
             "hardware": "M5Stack LLM630 Compute Kit (AX630C)",
             "host": f"{self.host}:{self.port}",
             "device": self.device,
-            "model": self.model,
-            "frame_size": f"{self.frame_width}x{self.frame_height}",
+            "detector_engine": self._active_engine,
+            "model": self._active_model,
+            "frame_size": f"{self._active_frame_w}x{self._active_frame_h}",
             "ai_isp_night_vision": self.device == "axera_single_sc850sl",
             "connected": self._connected,
             "yolo_packets": self._yolo_packets,
+            "axengine_error": self._axengine_error,
             "last_error": self._last_error,
         }
 
@@ -156,9 +201,15 @@ class StackFlowBackend(VisionBackend):
         return line.strip()
 
     def _run_loop(self) -> None:
+        ax_detector: AxEngineYoloDetector | None = None
+        ax_disabled = False
+
         while not self._stop_event.is_set():
             sock: socket.socket | None = None
             try:
+                use_axengine = self.axmodel_path is not None and not ax_disabled
+                cam_w, cam_h = (640, 360) if use_axengine else (self.frame_width, self.frame_height)
+
                 logger.info("Connecting to M5Stack StackFlow at %s:%s", self.host, self.port)
                 sock = socket.create_connection((self.host, self.port), timeout=5.0)
                 self._reset_session(sock)
@@ -179,47 +230,84 @@ class StackFlowBackend(VisionBackend):
                         "response_format": "image.jpeg.base64",
                         "input": self.device,
                         "enoutput": True,
-                        "frame_width": self.frame_width,
-                        "frame_height": self.frame_height,
+                        "frame_width": cam_w,
+                        "frame_height": cam_h,
                         "enable_webstream": False,
                         "rtsp": rtsp_str,
                     },
                 }
                 self._camera_work_id = self._setup_unit(sock, buf, cam_init)
 
-                yolo_init = {
-                    "request_id": "yolo_001",
-                    "work_id": "yolo",
-                    "action": "setup",
-                    "object": "yolo.setup",
-                    "data": {
-                        "model": self.model,
-                        "response_format": "yolo.box",
-                        "input": self._camera_work_id,
-                        "enoutput": True,
-                        "pron_threshold": self.pron_threshold,
-                    },
-                }
-                self._yolo_work_id = self._setup_unit(sock, buf, yolo_init)
+                # Initialize pyaxengine AFTER llm-camera starts so AX_ENGINE_GetVNPUAttr sees AI-ISP VNPU1
+                if use_axengine and ax_detector is None:
+                    try:
+                        ax_detector = AxEngineYoloDetector(
+                            self.axmodel_path,  # type: ignore[arg-type]
+                            score_threshold=self.pron_threshold,
+                        )
+                        self._axengine_error = None
+                    except Exception as exc:
+                        self._axengine_error = str(exc)
+                        logger.warning(
+                            "AXEngine 640x640 model failed to load (%s); falling back to StackFlow llm-yolo 320x320",
+                            exc,
+                        )
+                        ax_disabled = True
+                        # Reconnect cleanly at 320x320 for llm-yolo
+                        continue
+
+                if use_axengine and ax_detector is not None:
+                    self._yolo_work_id = None
+                    self._active_engine = f"axengine-{ax_detector.input_w}x{ax_detector.input_h}"
+                    self._active_model = ax_detector.model_path.name
+                    self._active_frame_w, self._active_frame_h = cam_w, cam_h
+                    logger.info(
+                        "StackFlow + AXEngine active: camera=%s (%s @ %dx%d) -> %s (%dx%d NPU1)",
+                        self._camera_work_id,
+                        self.device,
+                        cam_w,
+                        cam_h,
+                        self._active_model,
+                        ax_detector.input_w,
+                        ax_detector.input_h,
+                    )
+                else:
+                    yolo_init = {
+                        "request_id": "yolo_001",
+                        "work_id": "yolo",
+                        "action": "setup",
+                        "object": "yolo.setup",
+                        "data": {
+                            "model": self.model,
+                            "response_format": "yolo.box",
+                            "input": self._camera_work_id,
+                            "enoutput": True,
+                            "pron_threshold": self.pron_threshold,
+                        },
+                    }
+                    self._yolo_work_id = self._setup_unit(sock, buf, yolo_init)
+                    self._active_engine = "stackflow-llm-yolo"
+                    self._active_model = self.model
+                    self._active_frame_w, self._active_frame_h = cam_w, cam_h
+                    logger.info(
+                        "StackFlow pipeline active: camera=%s (%s @ %dx%d) -> yolo=%s (%s, pron=%.2f)",
+                        self._camera_work_id,
+                        self.device,
+                        cam_w,
+                        cam_h,
+                        self._yolo_work_id,
+                        self.model,
+                        self.pron_threshold,
+                    )
 
                 self._connected = True
                 self._last_error = None
-                logger.info(
-                    "StackFlow pipeline active: camera=%s (%s @ %dx%d) -> yolo=%s (%s, pron=%.2f)",
-                    self._camera_work_id,
-                    self.device,
-                    self.frame_width,
-                    self.frame_height,
-                    self._yolo_work_id,
-                    self.model,
-                    self.pron_threshold,
-                )
 
                 latest_dets: list[Detection] = []
                 last_yolo_ts = time.monotonic()
                 yolo_interval_ms = 35.0
-                actual_w = self.frame_width
-                actual_h = self.frame_height
+                actual_w = cam_w
+                actual_h = cam_h
 
                 while not self._stop_event.is_set():
                     line = self._recv_line(sock, buf)
@@ -239,7 +327,7 @@ class StackFlowBackend(VisionBackend):
                     obj = msg.get("object")
                     data = msg.get("data")
 
-                    if work_id == self._yolo_work_id and obj in ("yolo.box", "yolo.box.stream"):
+                    if self._yolo_work_id and work_id == self._yolo_work_id and obj in ("yolo.box", "yolo.box.stream"):
                         now = time.monotonic()
                         if self._yolo_packets > 0:
                             yolo_interval_ms = (now - last_yolo_ts) * 1000.0
@@ -257,14 +345,23 @@ class StackFlowBackend(VisionBackend):
                         if bgr is None:
                             continue
                         actual_h, actual_w = bgr.shape[:2]
-                        if latest_dets and (time.monotonic() - last_yolo_ts) > 1.5:
-                            latest_dets = []
+                        self._active_frame_w, self._active_frame_h = actual_w, actual_h
+
+                        if ax_detector is not None and not ax_disabled:
+                            dets, inf_ms = ax_detector.detect(bgr)
+                            self._yolo_packets += 1
+                        else:
+                            if latest_dets and (time.monotonic() - last_yolo_ts) > 1.5:
+                                latest_dets = []
+                            dets = list(latest_dets)
+                            inf_ms = min(yolo_interval_ms, 500.0)
+
                         luma = float(np.mean(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)))
                         pkt = FramePacket(
                             frame=bgr,
-                            detections=list(latest_dets),
+                            detections=dets,
                             timestamp=time.time(),
-                            inference_ms=min(yolo_interval_ms, 500.0),
+                            inference_ms=inf_ms,
                             ambient_luma=luma,
                             night_mode=luma < 65.0,
                         )
