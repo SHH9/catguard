@@ -886,25 +886,6 @@
       showToast(state.editVertices ? "Drag any polygon corner to adjust" : "Finished editing vertices");
     });
 
-    // Demo simulator buttons
-    $("btn-demo-spawn").addEventListener("click", async () => {
-      await api("/api/demo/spawn", { method: "POST", body: "{}" });
-    });
-    $("btn-demo-clear").addEventListener("click", async () => {
-      await api("/api/demo/clear", { method: "POST" });
-    });
-    $("btn-demo-patrol").addEventListener("click", async () => {
-      state.demoPatrol = !state.demoPatrol;
-      await api("/api/demo/options", { method: "POST", body: JSON.stringify({ auto_patrol: state.demoPatrol }) });
-      $("btn-demo-patrol").textContent = `Auto Patrol: ${state.demoPatrol ? "On" : "Off"}`;
-      $("btn-demo-patrol").classList.toggle("is-active", state.demoPatrol);
-    });
-    $("btn-demo-night").addEventListener("click", async () => {
-      state.demoNight = !state.demoNight;
-      await api("/api/demo/options", { method: "POST", body: JSON.stringify({ night_vision: state.demoNight }) });
-      $("btn-demo-night").textContent = `Night Vision: ${state.demoNight ? "On" : "Off"}`;
-    });
-
     // Reports controls
     $("report-days").addEventListener("change", loadReportsAndClips);
     $("clip-zone-filter").addEventListener("change", loadReportsAndClips);
@@ -997,7 +978,6 @@
     state.isDemo = Boolean(status.is_demo);
 
     $("hardware-subtitle").textContent = status.hardware?.hardware || "M5Stack LLM630 Edge Deterrent";
-    $("demo-bar").hidden = !state.isDemo;
 
     renderZonesList();
     refreshZoneFilterOptions();
