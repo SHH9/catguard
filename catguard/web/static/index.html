@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CatGuard — M5Stack LLM630 Cat Deterrent Portal</title>
+  <meta name="description" content="Real-time night-vision cat deterrent console for M5Stack LLM630 Compute Kit with polygon zone editor, acoustic hiss control, and intrusion clip reports." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 11V5l4 3h8l4-3v6c0 5-3.6 9-8 9s-8-4-8-9Z" />
+          <circle cx="9.5" cy="12" r="1" fill="currentColor" stroke="none" />
+          <circle cx="14.5" cy="12" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">CatGuard</h1>
+        <p class="brand-sub" id="hardware-subtitle">M5Stack LLM630 Edge Deterrent</p>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Portal sections">
+      <button id="tab-btn-live" class="nav-tab active" role="tab" aria-selected="true" data-tab="live">Live &amp; Zones</button>
+      <button id="tab-btn-reports" class="nav-tab" role="tab" aria-selected="false" data-tab="reports">Reports &amp; Clips</button>
+      <button id="tab-btn-settings" class="nav-tab" role="tab" aria-selected="false" data-tab="settings">Settings &amp; Hardware</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="state-badge" class="status-chip status-idle">IDLE</span>
+      <button id="btn-browser-audio" class="btn btn-subtle" title="Mirror hiss sound in this browser tab">
+        <span id="browser-audio-label">Browser Audio: Off</span>
+      </button>
+      <button id="btn-test-hiss" class="btn btn-secondary">Test Hiss</button>
+      <button id="btn-arm-toggle" class="btn btn-primary">Armed</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ==================== TAB 1: LIVE & ZONES ==================== -->
+    <section id="panel-live" class="tab-panel active" role="tabpanel">
+      <div class="live-grid">
+        <div class="stage-column">
+          <div class="panel-header">
+            <div class="telemetry-bar">
+              <span class="metric-inline"><span class="metric-k">FPS</span> <strong id="tel-fps" class="mono">0.0</strong></span>
+              <span class="metric-inline"><span class="metric-k">AI</span> <strong id="tel-latency" class="mono">0 ms</strong></span>
+              <span class="metric-inline"><span class="metric-k">Vision</span> <strong id="tel-vision" class="mono">DAY</strong></span>
+              <span class="metric-inline" id="tel-rec-wrap" hidden><span class="rec-dot"></span> <strong class="mono">REC</strong></span>
+            </div>
+            <div class="stage-tools">
+              <button id="btn-draw-deter" class="btn btn-primary btn-sm">+ Draw Deter Zone</button>
+              <button id="btn-draw-exclude" class="btn btn-subtle btn-sm">+ Exclusion Mask</button>
+              <button id="btn-edit-vertices" class="btn btn-subtle btn-sm">Edit Vertices</button>
+              <button id="btn-finish-draw" class="btn btn-primary btn-sm" hidden>Finish Polygon</button>
+              <button id="btn-cancel-draw" class="btn btn-subtle btn-sm" hidden>Cancel</button>
+            </div>
+          </div>
+
+          <div class="viewport-wrap" id="viewport-wrap">
+            <img id="live-stream" src="/api/stream" alt="Live camera feed" />
+            <canvas id="zone-canvas"></canvas>
+            <div id="draw-hint" class="draw-hint" hidden>
+              Click points to outline the surface polygon. Double-click or press <strong>Finish Polygon</strong> (min 3 points).
+            </div>
+            <div id="alert-banner" class="alert-banner" hidden>
+              <strong>CAT DETECTED</strong> — <span id="alert-zone-name">Surface</span> · Hissing until clear
+            </div>
+          </div>
+
+          <!-- Interactive Demo Simulator Strip (auto-hidden on real hardware) -->
+          <div id="demo-bar" class="demo-bar" hidden>
+            <div class="demo-bar-label">
+              <span class="mono">SIMULATOR</span>
+              <span class="muted">Click feed to place cat or test deterrence reaction</span>
+            </div>
+            <div class="demo-bar-controls">
+              <button id="btn-demo-spawn" class="btn btn-amber btn-sm">Spawn Cat on Counter</button>
+              <button id="btn-demo-clear" class="btn btn-subtle btn-sm">Remove Cat</button>
+              <button id="btn-demo-patrol" class="btn btn-subtle btn-sm">Auto Patrol: Off</button>
+              <button id="btn-demo-night" class="btn btn-subtle btn-sm">Night Vision: On</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="side-column">
+          <div class="surface-panel">
+            <div class="section-head">
+              <h2>Detection Zones</h2>
+              <span class="muted mono" id="zone-count">0 zones</span>
+            </div>
+            <p class="help-text">
+              Draw polygons around countertops, tables, or stoves. Triggers check paw anchor points so cats walking on the floor behind the counter are ignored.
+            </p>
+            <div id="zones-list" class="zones-list"></div>
+          </div>
+
+          <div class="surface-panel">
+            <div class="section-head">
+              <h2>Recent Activity</h2>
+              <button id="btn-goto-reports" class="link-btn">View all</button>
+            </div>
+            <div id="recent-events" class="recent-list">
+              <p class="muted">No intrusions logged yet.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: REPORTS & CLIPS ==================== -->
+    <section id="panel-reports" class="tab-panel" role="tabpanel" hidden>
+      <div class="reports-toolbar">
+        <div>
+          <h2>Intrusion Reports &amp; Clips</h2>
+          <p class="muted">Surface visit frequency, deterrence effectiveness, and recorded video clips.</p>
+        </div>
+        <div class="toolbar-right">
+          <select id="report-days" class="select-input" aria-label="Report time range">
+            <option value="1">Last 24 Hours</option>
+            <option value="7" selected>Last 7 Days</option>
+            <option value="30">Last 30 Days</option>
+          </select>
+          <select id="clip-zone-filter" class="select-input" aria-label="Filter clips by zone">
+            <option value="">All Zones</option>
+          </select>
+          <a id="btn-export-csv" class="btn btn-subtle btn-sm" href="/api/reports/export.csv" download="catguard-report.csv">Export CSV</a>
+          <button id="btn-refresh-reports" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi-tile">
+          <span class="kpi-label">Today</span>
+          <strong class="kpi-value mono" id="kpi-today">0</strong>
+          <span class="kpi-sub">surface visits</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Selected Period</span>
+          <strong class="kpi-value mono" id="kpi-period">0</strong>
+          <span class="kpi-sub" id="kpi-alltime">0 all-time</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Avg. Time to Leave</span>
+          <strong class="kpi-value mono" id="kpi-avg-dur">0.0 s</strong>
+          <span class="kpi-sub" id="kpi-bursts">0 hiss bursts</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Nighttime Visits</span>
+          <strong class="kpi-value mono" id="kpi-night">0%</strong>
+          <span class="kpi-sub" id="kpi-peak">Peak hour: —</span>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="surface-panel">
+          <div class="section-head">
+            <h3>Visits by Hour of Day</h3>
+            <span class="muted mono">00:00 – 23:00</span>
+          </div>
+          <canvas id="chart-hourly" class="chart-canvas" height="190"></canvas>
+        </div>
+        <div class="surface-panel">
+          <div class="section-head">
+            <h3>Daily Trend</h3>
+            <span class="muted mono" id="chart-daily-label">7 days</span>
+          </div>
+          <canvas id="chart-daily" class="chart-canvas" height="190"></canvas>
+        </div>
+      </div>
+
+      <div class="surface-panel">
+        <div class="section-head">
+          <h3>Recorded Intrusion Clips</h3>
+          <span class="muted mono" id="clips-count">0 clips</span>
+        </div>
+        <div id="clips-grid" class="clips-grid">
+          <p class="muted">No clips recorded yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SETTINGS & HARDWARE ==================== -->
+    <section id="panel-settings" class="tab-panel" role="tabpanel" hidden>
+      <div class="settings-grid">
+        <form id="settings-form" class="surface-panel settings-form">
+          <div class="section-head">
+            <h2>Detection &amp; Deterrent Settings</h2>
+            <button type="submit" id="btn-save-settings" class="btn btn-primary btn-sm">Save Changes</button>
+          </div>
+
+          <fieldset class="form-group">
+            <legend>AI Detection</legend>
+            <div class="field-row">
+              <label for="set-confidence">Confidence Threshold <span class="mono" id="val-confidence">42%</span></label>
+              <input id="set-confidence" type="range" min="0.15" max="0.90" step="0.01" />
+            </div>
+            <div class="field-row">
+              <label for="set-confirm">Confirmation Frames <span class="mono" id="val-confirm">2</span></label>
+              <input id="set-confirm" type="range" min="1" max="6" step="1" />
+              <span class="field-hint">2 frames ≈ 100–140 ms response while filtering single-frame glitches.</span>
+            </div>
+            <div class="field-row">
+              <label for="set-trigger-mode">Zone Trigger Mode</label>
+              <select id="set-trigger-mode" class="select-input">
+                <option value="paws">Paws / Bottom-Center (best for counters &amp; tables)</option>
+                <option value="overlap">Bounding Box Overlap (cat lying or perched anywhere)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="set-target-classes">Detection Target</label>
+              <select id="set-target-classes" class="select-input">
+                <option value="cat">Cats Only (Production)</option>
+                <option value="cat_and_person">Cats + People (Easy Webcam Self-Test)</option>
+              </select>
+            </div>
+            <div class="field-row checkbox-row">
+              <label><input id="set-low-light" type="checkbox" /> Software Low-Light Boost (CLAHE for USB/webcam night scenes)</label>
+            </div>
+          </fieldset>
+
+          <fieldset class="form-group">
+            <legend>Hissing Audio &amp; Cadence</legend>
+            <div class="field-row">
+              <label for="set-hiss-profile">Sound Profile</label>
+              <select id="set-hiss-profile" class="select-input">
+                <option value="random">Randomized Audible Rotation (prevents habituation)</option>
+                <option value="compressed_air">Compressed Air Blast (Ssscat style · 2.4–11 kHz)</option>
+                <option value="feline_hiss">Feline Defensive Hiss (1.7–7.6 kHz)</option>
+                <option value="sharp_psst">Double Sharp "PSSST!" (3–9.8 kHz)</option>
+                <option value="modulated_hiss">Modulated High-Frequency Hiss (2.2–10.5 kHz)</option>
+                <option value="quiet_high_hiss">Quiet High-Band Hiss (12.5–18.8 kHz · subtle to adults, works on normal speakers)</option>
+                <option value="near_ultrasonic">Near-Ultrasonic Pulse (20–22.8 kHz · 0.45 s cap, requires piezo tweeter)</option>
+                <option value="custom">Custom Uploaded WAV</option>
+              </select>
+              <span class="field-hint">Tip: Avoid ultrasonic modes for senior cats sensitive to high-pitched sounds; use Quiet High-Band Hiss on standard speakers.</span>
+            </div>
+            <div class="field-row">
+              <label for="set-volume">Speaker Volume <span class="mono" id="val-volume">85%</span></label>
+              <input id="set-volume" type="range" min="0.05" max="1.0" step="0.05" />
+            </div>
+            <div class="field-row two-col">
+              <div>
+                <label for="set-burst-interval">Burst Interval (s)</label>
+                <input id="set-burst-interval" class="text-input mono" type="number" min="0.4" max="5.0" step="0.1" />
+              </div>
+              <div>
+                <label for="set-leave-grace">Leave Grace (s)</label>
+                <input id="set-leave-grace" class="text-input mono" type="number" min="0.2" max="5.0" step="0.1" />
+              </div>
+            </div>
+            <div class="field-row two-col">
+              <div>
+                <label for="set-cooldown">Cooldown After Leaving (s)</label>
+                <input id="set-cooldown" class="text-input mono" type="number" min="0.0" max="30.0" step="0.5" />
+              </div>
+              <div>
+                <label for="set-max-hiss">Safety Cutoff (s)</label>
+                <input id="set-max-hiss" class="text-input mono" type="number" min="3.0" max="60.0" step="1.0" />
+              </div>
+            </div>
+            <div class="field-row">
+              <label for="custom-wav-input">Upload Custom Hiss (.wav)</label>
+              <div class="upload-row">
+                <input id="custom-wav-input" type="file" accept=".wav,audio/wav" />
+                <button type="button" id="btn-upload-wav" class="btn btn-subtle btn-sm">Upload WAV</button>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="form-group">
+            <legend>Quiet Hours &amp; Clip Recording</legend>
+            <div class="field-row checkbox-row">
+              <label><input id="set-quiet-enabled" type="checkbox" /> Enable Quiet Hours (temporarily silence deterrent)</label>
+            </div>
+            <div class="field-row two-col">
+              <div>
+                <label for="set-quiet-start">Quiet Start</label>
+                <input id="set-quiet-start" class="text-input mono" type="time" />
+              </div>
+              <div>
+                <label for="set-quiet-end">Quiet End</label>
+                <input id="set-quiet-end" class="text-input mono" type="time" />
+              </div>
+            </div>
+            <div class="field-row checkbox-row">
+              <label><input id="set-record-clips" type="checkbox" /> Record H.264 MP4 Video Clips on Intrusion</label>
+            </div>
+            <div class="field-row three-col">
+              <div>
+                <label for="set-preroll">Pre-Roll (s)</label>
+                <input id="set-preroll" class="text-input mono" type="number" min="0.5" max="10" step="0.5" />
+              </div>
+              <div>
+                <label for="set-postroll">Post-Roll (s)</label>
+                <input id="set-postroll" class="text-input mono" type="number" min="0.5" max="10" step="0.5" />
+              </div>
+              <div>
+                <label for="set-retain">Max Clips</label>
+                <input id="set-retain" class="text-input mono" type="number" min="10" max="2000" step="10" />
+              </div>
+            </div>
+          </fieldset>
+        </form>
+
+        <aside class="surface-panel">
+          <div class="section-head">
+            <h2>Hardware &amp; Runtime</h2>
+          </div>
+          <dl id="hardware-meta" class="meta-list"></dl>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- Video Clip Playback Modal -->
+  <div id="clip-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="modal-title">Intrusion Clip</h3>
+          <p id="modal-meta" class="muted mono"></p>
+        </div>
+        <button id="btn-close-modal" class="btn btn-subtle btn-sm">Close</button>
+      </div>
+      <video id="modal-video" controls autoplay playsinline></video>
+      <div class="modal-foot">
+        <a id="modal-download" class="btn btn-secondary btn-sm" download>Download MP4</a>
+        <button id="modal-delete" class="btn btn-danger btn-sm">Delete Clip</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

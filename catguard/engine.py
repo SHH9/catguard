@@ -1,0 +1,390 @@
+"""Main real-time pipeline orchestrating camera, zones, hiss audio, clips, and telemetry."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+import cv2
+import numpy as np
+
+from .audio import HissAudioPlayer
+from .backends import DemoBackend, FramePacket, StackFlowBackend, VisionBackend, WebcamBackend
+from .backends.stackflow import probe_stackflow
+from .config import ConfigStore, Zone
+from .database import EventDatabase
+from .deterrent import DeterrentController, DeterrentState
+from .geometry import Detection, evaluate_zones
+from .recorder import ClipRecorder
+
+logger = logging.getLogger(__name__)
+
+
+def _apply_low_light_boost(bgr: np.ndarray) -> np.ndarray:
+    """Gentle CLAHE luminance boost for dark webcam/USB scenes without blowing highlights."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+    boosted_l = clahe.apply(l_ch)
+    merged = cv2.merge((boosted_l, a_ch, b_ch))
+    return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
+
+def _hex_to_bgr(hex_color: str) -> tuple[int, int, int]:
+    cleaned = hex_color.lstrip("#")
+    if len(cleaned) != 6:
+        return (11, 158, 245)  # amber fallback
+    r = int(cleaned[0:2], 16)
+    g = int(cleaned[2:4], 16)
+    b = int(cleaned[4:6], 16)
+    return (b, g, r)
+
+
+def annotate_clip_frame(
+    frame: np.ndarray,
+    zones: list[Zone],
+    detections: list[Detection],
+    matched_ids: set[int],
+    state: DeterrentState,
+    night_mode: bool,
+) -> np.ndarray:
+    """Draw timestamp, zone outlines, and cat bounding boxes onto recorded clip frames."""
+    out = frame.copy()
+    h, w = out.shape[:2]
+
+    # Subtle zone outlines on recorded clips
+    for z in zones:
+        if not z.enabled or len(z.points) < 3:
+            continue
+        pts = np.array([[int(p.x * w), int(p.y * h)] for p in z.points], dtype=np.int32)
+        color = (120, 130, 145) if z.kind == "exclude" else _hex_to_bgr(z.color)
+        cv2.polylines(out, [pts], True, color, 2, cv2.LINE_AA)
+
+    for idx, det in enumerate(detections):
+        x1, y1 = int(det.x1 * w), int(det.y1 * h)
+        x2, y2 = int(det.x2 * w), int(det.y2 * h)
+        is_hit = idx in matched_ids
+        col = (68, 68, 239) if is_hit else (129, 185, 16)  # coral-red on trigger, emerald otherwise
+        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2, cv2.LINE_AA)
+        tag = f"{det.label} {int(det.confidence * 100)}%"
+        cv2.rectangle(out, (x1, max(0, y1 - 20)), (min(w, x1 + len(tag) * 8 + 10), y1), col, -1)
+        cv2.putText(out, tag, (x1 + 4, max(14, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+
+    # Top timestamp + status pill
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    mode_tag = "NIGHT" if night_mode else "DAY"
+    status_tag = f"{stamp}  |  {mode_tag}  |  {state.value.upper()}"
+    cv2.rectangle(out, (0, 0), (w, 26), (14, 18, 24), -1)
+    text_col = (90, 105, 255) if state == DeterrentState.DETERRING else (220, 228, 236)
+    cv2.putText(out, status_tag, (10, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.48, text_col, 1, cv2.LINE_AA)
+    return out
+
+
+class CatGuardEngine:
+    """Thread-safe real-time engine driving detection, deterrence, clips, and live UI."""
+
+    def __init__(
+        self,
+        *,
+        data_dir: Path,
+        mode: str = "auto",
+        camera_source: str | int = 0,
+        stackflow_host: str = "127.0.0.1",
+        stackflow_port: int = 10001,
+        stackflow_device: str = "axera_single_sc850sl",
+        stackflow_model: str = "yolo11n-npu1",
+        webcam_model: str = "yolo11n.pt",
+        alsa_device: str | None = None,
+    ) -> None:
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.config_store = ConfigStore(self.data_dir)
+        self.db = EventDatabase(self.data_dir / "catguard.db")
+        self.audio = HissAudioPlayer(
+            self.data_dir / "sounds",
+            alsa_device=alsa_device,
+            on_play=self._on_audio_played,
+        )
+        self.recorder = ClipRecorder(
+            self.data_dir / "clips",
+            target_fps=12.0,
+            on_clip_saved=self._on_clip_saved,
+        )
+        self.controller = DeterrentController()
+        self.backend: VisionBackend = self._create_backend(
+            mode=mode,
+            camera_source=camera_source,
+            stackflow_host=stackflow_host,
+            stackflow_port=stackflow_port,
+            stackflow_device=stackflow_device,
+            stackflow_model=stackflow_model,
+            webcam_model=webcam_model,
+        )
+
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._jpeg_lock = threading.Lock()
+        self._latest_jpeg: bytes | None = None
+        self._frame_cond = threading.Condition(self._jpeg_lock)
+        self._frame_seq = 0
+
+        # Telemetry state
+        self._telemetry_lock = threading.Lock()
+        self._fps_times: deque[float] = deque(maxlen=30)
+        self._active_event_id: int | None = None
+        self._last_hiss_seq = 0
+        self._last_hiss_profile = "compressed_air"
+        self._last_hiss_volume = 0.85
+        self._last_hiss_ts = 0.0
+        self._last_event_update_seq = 0
+        self._telemetry: dict[str, Any] = {
+            "state": DeterrentState.IDLE.value,
+            "armed": True,
+            "fps": 0.0,
+            "inference_ms": 0.0,
+            "ambient_luma": 0.0,
+            "night_mode": False,
+            "recording": False,
+            "active_zone": None,
+            "detections": [],
+            "hiss_seq": 0,
+            "hiss_profile": "compressed_air",
+            "hiss_volume": 0.85,
+            "event_seq": 0,
+            "backend": self.backend.name,
+        }
+        self._ws_listeners: list[Callable[[dict[str, Any]], None]] = []
+
+    def _create_backend(
+        self,
+        *,
+        mode: str,
+        camera_source: str | int,
+        stackflow_host: str,
+        stackflow_port: int,
+        stackflow_device: str,
+        stackflow_model: str,
+        webcam_model: str,
+    ) -> VisionBackend:
+        req = mode.lower().strip()
+        if req == "auto":
+            if probe_stackflow(stackflow_host, stackflow_port):
+                logger.info("Auto-detected M5Stack LLM630 StackFlow service on %s:%s", stackflow_host, stackflow_port)
+                req = "stackflow"
+            else:
+                # Check if a local V4L2/webcam device opens cleanly
+                cap = cv2.VideoCapture(int(camera_source) if str(camera_source).isdigit() else camera_source)
+                if cap.isOpened():
+                    cap.release()
+                    logger.info("Auto-detected local camera source: %s", camera_source)
+                    req = "webcam"
+                else:
+                    cap.release()
+                    logger.info("No hardware camera detected; starting in interactive Demo Mode")
+                    req = "demo"
+
+        if req == "stackflow":
+            return StackFlowBackend(
+                host=stackflow_host,
+                port=stackflow_port,
+                device=stackflow_device,
+                model=stackflow_model,
+            )
+        if req == "webcam":
+            return WebcamBackend(source=camera_source, model_name=webcam_model)
+        return DemoBackend()
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self.backend.start()
+        self._thread = threading.Thread(target=self._loop, name="catguard-engine", daemon=True)
+        self._thread.start()
+        logger.info("CatGuard engine started using '%s' backend", self.backend.name)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self.recorder.force_finalize()
+        self.audio.stop()
+        if self._thread:
+            self._thread.join(timeout=4.0)
+            self._thread = None
+        self.backend.stop()
+
+    def _on_audio_played(self, profile: str, volume: float) -> None:
+        with self._telemetry_lock:
+            self._last_hiss_seq += 1
+            self._last_hiss_profile = profile
+            self._last_hiss_volume = volume
+            self._last_hiss_ts = time.time()
+        self.backend.notify_hiss()
+
+    def _on_clip_saved(self, event_id: int, clip_filename: str | None, thumb_filename: str | None) -> None:
+        self.db.attach_clip(event_id, clip_filename, thumb_filename)
+        settings = self.config_store.get_settings()
+        removed = self.db.prune_old_clips(settings.max_clips_retained)
+        for old_clip, old_thumb in removed:
+            self.recorder.delete_files(old_clip, old_thumb)
+        with self._telemetry_lock:
+            self._last_event_update_seq += 1
+
+    def trigger_test_hiss(self) -> dict[str, Any]:
+        settings = self.config_store.get_settings()
+        profile = self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
+        return {"played": True, "profile": profile, "volume": settings.hiss_volume}
+
+    def get_latest_jpeg(self, last_seq: int = -1, timeout: float = 1.0) -> tuple[bytes | None, int]:
+        with self._frame_cond:
+            if self._frame_seq == last_seq:
+                self._frame_cond.wait(timeout=timeout)
+            return self._latest_jpeg, self._frame_seq
+
+    def get_telemetry(self) -> dict[str, Any]:
+        with self._telemetry_lock:
+            snap = dict(self._telemetry)
+            snap["hiss_seq"] = self._last_hiss_seq
+            snap["hiss_profile"] = self._last_hiss_profile
+            snap["hiss_volume"] = self._last_hiss_volume
+            snap["event_seq"] = self._last_event_update_seq
+            return snap
+
+    def get_status(self) -> dict[str, Any]:
+        settings = self.config_store.get_settings()
+        return {
+            "telemetry": self.get_telemetry(),
+            "hardware": self.backend.info(),
+            "audio": {
+                "backend": self.audio.backend_name,
+                "has_custom_sound": self.audio.has_custom_sound(),
+            },
+            "storage": {
+                "clips_mb": self.recorder.storage_usage_mb(),
+                "data_dir": str(self.data_dir),
+            },
+            "armed": settings.armed,
+            "is_demo": isinstance(self.backend, DemoBackend),
+        }
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            pkt: FramePacket | None = self.backend.read()
+            if pkt is None:
+                continue
+
+            now_mono = time.monotonic()
+            self._fps_times.append(now_mono)
+            fps = 0.0
+            if len(self._fps_times) >= 2:
+                span = self._fps_times[-1] - self._fps_times[0]
+                if span > 0:
+                    fps = (len(self._fps_times) - 1) / span
+
+            cfg = self.config_store.get()
+            settings = cfg.settings
+            zones = cfg.zones
+
+            frame = pkt.frame
+            # Apply gentle software low-light boost in webcam mode when dark
+            if settings.low_light_boost and pkt.night_mode and self.backend.name == "webcam":
+                frame = _apply_low_light_boost(frame)
+
+            target_labels = ("cat", "person") if settings.target_classes == "cat_and_person" else ("cat",)
+            matches = evaluate_zones(
+                pkt.detections,
+                zones,
+                confidence_threshold=settings.confidence_threshold,
+                trigger_mode=settings.trigger_mode,
+                overlap_threshold=settings.overlap_threshold,
+                target_labels=target_labels,
+            )
+
+            outcome = self.controller.step(matches, settings, now_mono=now_mono, now_wall=pkt.timestamp)
+
+            matched_dets = {id(det) for det, _ in matches}
+            matched_indices = {i for i, d in enumerate(pkt.detections) if id(d) in matched_dets}
+
+            # Prepare annotated frame for MP4 clip recording (live UI draws crisp vector overlays in Canvas)
+            clip_frame = annotate_clip_frame(
+                frame,
+                zones=zones,
+                detections=pkt.detections,
+                matched_ids=matched_indices,
+                state=outcome.state,
+                night_mode=pkt.night_mode,
+            )
+
+            if outcome.event_started and outcome.active_zone is not None:
+                self._active_event_id = self.db.create_event(
+                    started_at=outcome.event_started_wall,
+                    zone_id=outcome.active_zone.id,
+                    zone_name=outcome.active_zone.name,
+                    max_confidence=outcome.max_confidence,
+                    night_mode=pkt.night_mode,
+                )
+                with self._telemetry_lock:
+                    self._last_event_update_seq += 1
+                if settings.record_clips:
+                    self.recorder.start_clip(
+                        event_id=self._active_event_id,
+                        max_clip_s=settings.max_clip_s,
+                        thumb_frame=clip_frame,
+                    )
+
+            if outcome.trigger_hiss:
+                self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
+
+            if outcome.event_ended and self._active_event_id is not None:
+                self.db.finish_event(
+                    self._active_event_id,
+                    ended_at=outcome.event_ended_wall,
+                    duration_s=outcome.duration_s,
+                    max_confidence=outcome.max_confidence,
+                    hiss_bursts=outcome.hiss_bursts,
+                    deterred=outcome.deterred,
+                )
+                self.recorder.mark_event_ended(post_roll_s=settings.post_roll_s)
+                self._active_event_id = None
+                with self._telemetry_lock:
+                    self._last_event_update_seq += 1
+
+            # Always feed pre-roll / active clip recorder
+            self.recorder.push_frame(clip_frame, pre_roll_s=settings.pre_roll_s, ts=now_mono)
+
+            # Encode raw camera frame (clean, no baked boxes — web Canvas renders vector overlays at native DPR!)
+            ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+            if ok:
+                with self._frame_cond:
+                    self._latest_jpeg = jpg.tobytes()
+                    self._frame_seq += 1
+                    self._frame_cond.notify_all()
+
+            # Update live telemetry snapshot
+            det_dicts = []
+            for idx, d in enumerate(pkt.detections):
+                item = d.to_dict()
+                item["triggered"] = idx in matched_indices
+                det_dicts.append(item)
+
+            with self._telemetry_lock:
+                self._telemetry = {
+                    "state": outcome.state.value,
+                    "armed": settings.armed,
+                    "fps": round(fps, 1),
+                    "inference_ms": round(pkt.inference_ms, 1),
+                    "ambient_luma": round(pkt.ambient_luma, 1),
+                    "night_mode": pkt.night_mode,
+                    "recording": self.recorder.is_recording,
+                    "active_zone": outcome.active_zone.name if outcome.active_zone else None,
+                    "detections": det_dicts,
+                    "hiss_seq": self._last_hiss_seq,
+                    "hiss_profile": self._last_hiss_profile,
+                    "hiss_volume": self._last_hiss_volume,
+                    "event_seq": self._last_event_update_seq,
+                    "backend": self.backend.name,
+                }

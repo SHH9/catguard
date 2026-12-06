@@ -1,0 +1,274 @@
+"""End-to-end automated test suite for CatGuard."""
+
+from __future__ import annotations
+
+import time
+import wave
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from catguard.audio import BUILTIN_PROFILES, HissAudioPlayer
+from catguard.config import ConfigStore, Point, RuntimeSettings, Zone
+from catguard.database import EventDatabase
+from catguard.deterrent import DeterrentController, DeterrentState, is_in_quiet_hours
+from catguard.engine import CatGuardEngine
+from catguard.geometry import Detection, evaluate_zones, point_in_polygon
+from catguard.recorder import ClipRecorder
+from catguard.web.app import create_app
+
+
+def _counter_zone() -> Zone:
+    return Zone(
+        id="z1",
+        name="Kitchen Counter",
+        kind="deter",
+        enabled=True,
+        points=[
+            Point(x=0.2, y=0.5),
+            Point(x=0.8, y=0.5),
+            Point(x=0.8, y=0.8),
+            Point(x=0.2, y=0.8),
+        ],
+    )
+
+
+def test_geometry_paw_anchor_and_exclusion() -> None:
+    counter = _counter_zone()
+    mask = Zone(
+        id="m1",
+        name="Cat Tree",
+        kind="exclude",
+        enabled=True,
+        points=[
+            Point(x=0.65, y=0.45),
+            Point(x=0.85, y=0.45),
+            Point(x=0.85, y=0.85),
+            Point(x=0.65, y=0.85),
+        ],
+    )
+
+    assert point_in_polygon(0.5, 0.65, counter.points)
+    assert not point_in_polygon(0.1, 0.2, counter.points)
+
+    # Cat standing on the counter
+    cat_on = Detection(label="cat", confidence=0.88, x1=0.35, y1=0.42, x2=0.55, y2=0.68)
+    matches = evaluate_zones([cat_on], [counter, mask], confidence_threshold=0.4)
+    assert len(matches) == 1
+    assert matches[0][1].id == "z1"
+
+    # Cat standing on floor below counter (top of head overlaps bottom edge, paws outside)
+    cat_floor = Detection(label="cat", confidence=0.90, x1=0.35, y1=0.76, x2=0.55, y2=0.96)
+    assert evaluate_zones([cat_floor], [counter], confidence_threshold=0.4, trigger_mode="paws") == []
+
+    # Cat inside exclusion mask should be ignored
+    cat_masked = Detection(label="cat", confidence=0.92, x1=0.68, y1=0.52, x2=0.80, y2=0.72)
+    assert evaluate_zones([cat_masked], [counter, mask], confidence_threshold=0.4) == []
+
+    # Non-cat (person) ignored
+    person = Detection(label="person", confidence=0.95, x1=0.30, y1=0.30, x2=0.60, y2=0.75)
+    assert evaluate_zones([person], [counter], confidence_threshold=0.4) == []
+
+
+def test_deterrent_state_machine_and_quiet_hours() -> None:
+    ctrl = DeterrentController()
+    zone = _counter_zone()
+    cat = Detection(label="cat", confidence=0.85, x1=0.4, y1=0.45, x2=0.55, y2=0.68)
+    settings = RuntimeSettings(
+        confirm_frames=2,
+        burst_interval_s=1.0,
+        leave_grace_s=0.8,
+        cooldown_s=1.5,
+    )
+
+    # Frame 1: confirming (no hiss yet)
+    r1 = ctrl.step([(cat, zone)], settings, now_mono=10.0, now_wall=1000.0)
+    assert r1.state == DeterrentState.CONFIRMING
+    assert not r1.trigger_hiss
+
+    # Frame 2: confirmed -> immediate hiss + event start
+    r2 = ctrl.step([(cat, zone)], settings, now_mono=10.07, now_wall=1000.07)
+    assert r2.state == DeterrentState.DETERRING
+    assert r2.trigger_hiss
+    assert r2.event_started
+    assert r2.hiss_bursts == 1
+
+    # Frame 3 (0.5s later): still present, waiting for burst interval
+    r3 = ctrl.step([(cat, zone)], settings, now_mono=10.57, now_wall=1000.57)
+    assert r3.state == DeterrentState.DETERRING
+    assert not r3.trigger_hiss
+
+    # Frame 4 (1.1s after first hiss): second burst fires
+    r4 = ctrl.step([(cat, zone)], settings, now_mono=11.17, now_wall=1001.17)
+    assert r4.trigger_hiss
+    assert r4.hiss_bursts == 2
+
+    # Cat leaves -> still within leave_grace_s
+    r5 = ctrl.step([], settings, now_mono=11.50, now_wall=1001.50)
+    assert r5.state == DeterrentState.DETERRING
+    assert not r5.event_ended
+
+    # Past leave_grace_s -> event ends & enters cooldown
+    r6 = ctrl.step([], settings, now_mono=12.10, now_wall=1002.10)
+    assert r6.event_ended
+    assert r6.deterred
+    assert r6.state == DeterrentState.COOLDOWN
+    assert r6.duration_s >= 1.0
+
+    # Quiet hours spanning midnight
+    qh = RuntimeSettings(quiet_hours_enabled=True, quiet_start="23:00", quiet_end="06:30")
+    assert is_in_quiet_hours(qh, datetime(2026, 11, 29, 23, 30))
+    assert is_in_quiet_hours(qh, datetime(2026, 11, 29, 3, 15))
+    assert not is_in_quiet_hours(qh, datetime(2026, 11, 29, 14, 0))
+
+
+def test_hiss_wav_synthesis_and_custom_upload(tmp_path: Path) -> None:
+    played: list[tuple[str, float]] = []
+    player = HissAudioPlayer(tmp_path / "sounds", on_play=lambda p, v: played.append((p, v)))
+
+    for profile in BUILTIN_PROFILES:
+        wav_path = tmp_path / "sounds" / f"{profile}.wav"
+        assert wav_path.exists()
+        with wave.open(str(wav_path), "rb") as wf:
+            assert wf.getnchannels() == 1
+            assert wf.getframerate() == 48000
+            assert wf.getnframes() > 18000
+
+    # Verify quiet_high_hiss energy is concentrated in 11.5–19.5 kHz
+    with wave.open(str(tmp_path / "sounds" / "quiet_high_hiss.wav"), "rb") as wf:
+        pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float64)
+    freqs = np.fft.rfftfreq(len(pcm), d=1.0 / 48000)
+    power = np.abs(np.fft.rfft(pcm)) ** 2
+    in_band = power[(freqs >= 11500) & (freqs <= 19500)].sum() / (power.sum() or 1.0)
+    assert in_band > 0.90, f"Expected >90% energy in 11.5–19.5 kHz, got {in_band:.2%}"
+
+    # Verify near_ultrasonic energy is concentrated above 19.5 kHz (inaudible to adults)
+    with wave.open(str(tmp_path / "sounds" / "near_ultrasonic.wav"), "rb") as wf:
+        pcm_u = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float64)
+    freqs_u = np.fft.rfftfreq(len(pcm_u), d=1.0 / 48000)
+    power_u = np.abs(np.fft.rfft(pcm_u)) ** 2
+    ultra_band = power_u[freqs_u >= 19500].sum() / (power_u.sum() or 1.0)
+    assert ultra_band > 0.95, f"Expected >95% energy above 19.5 kHz, got {ultra_band:.2%}"
+
+    chosen = player.play(profile="near_ultrasonic", volume=0.75)
+    assert chosen == "near_ultrasonic"
+    assert played[-1] == ("near_ultrasonic", 0.75)
+
+    # Save valid custom WAV
+    valid_bytes = (tmp_path / "sounds" / "compressed_air.wav").read_bytes()
+    player.save_custom_wav(valid_bytes)
+    assert player.has_custom_sound()
+
+
+def test_clip_recorder_produces_h264_mp4(tmp_path: Path) -> None:
+    saved: list[tuple[int, str | None, str | None]] = []
+    rec = ClipRecorder(
+        tmp_path / "clips",
+        target_fps=10.0,
+        on_clip_saved=lambda eid, c, t: saved.append((eid, c, t)),
+    )
+
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:, :] = (40, 50, 60)
+
+    # Feed 8 pre-roll frames
+    t = 0.0
+    for _ in range(8):
+        rec.push_frame(frame, pre_roll_s=2.0, ts=t)
+        t += 0.12
+
+    rec.start_clip(event_id=7, max_clip_s=10.0, thumb_frame=frame)
+    for _ in range(6):
+        rec.push_frame(frame, pre_roll_s=2.0, ts=t)
+        t += 0.12
+
+    rec.force_finalize()
+    deadline = time.monotonic() + 8.0
+    while not saved and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    assert len(saved) == 1
+    eid, clip_name, thumb_name = saved[0]
+    assert eid == 7
+    assert clip_name is not None and clip_name.endswith(".mp4")
+    assert thumb_name is not None and thumb_name.endswith(".jpg")
+    assert (tmp_path / "clips" / clip_name).stat().st_size > 1000
+    assert (tmp_path / "clips" / thumb_name).stat().st_size > 500
+
+
+def test_database_reports_and_csv(tmp_path: Path) -> None:
+    db = EventDatabase(tmp_path / "test.db")
+    now = time.time()
+    eid = db.create_event(started_at=now - 5.0, zone_id="z1", zone_name="Kitchen Counter", max_confidence=0.91, night_mode=True)
+    db.finish_event(eid, ended_at=now - 3.2, duration_s=1.8, max_confidence=0.93, hiss_bursts=2, deterred=True)
+    db.attach_clip(eid, "event_1.mp4", "event_1.jpg")
+
+    report = db.get_report(days=7)
+    assert report["today_count"] == 1
+    assert report["period_count"] == 1
+    assert report["night_count"] == 1
+    assert report["avg_deterrence_s"] == 1.8
+    assert report["total_hiss_bursts"] == 2
+    assert len(report["by_hour"]) == 24
+    assert len(report["daily"]) == 7
+
+    csv_text = db.export_csv()
+    assert "Kitchen Counter" in csv_text
+    assert "event_1.mp4" in csv_text
+
+
+def test_fastapi_portal_end_to_end_demo_intrusion(tmp_path: Path) -> None:
+    engine = CatGuardEngine(data_dir=tmp_path / "data", mode="demo")
+    # Speed up timing slightly for crisp test execution
+    engine.config_store.update_settings(
+        {
+            "confirm_frames": 2,
+            "leave_grace_s": 0.4,
+            "pre_roll_s": 1.0,
+            "post_roll_s": 0.6,
+            "cooldown_s": 0.5,
+        }
+    )
+    app = create_app(engine, manage_lifecycle=True)
+
+    with TestClient(app) as client:
+        # Portal HTML & status
+        r = client.get("/")
+        assert r.status_code == 200
+        assert "CatGuard" in r.text
+
+        status = client.get("/api/status").json()
+        assert status["is_demo"] is True
+
+        # Update zones
+        zones = client.get("/api/zones").json()
+        assert len(zones) == 1
+
+        # Spawn cat directly on the default Kitchen Counter zone
+        spawn = client.post("/api/demo/spawn", json={"x": 0.5, "y": 0.66})
+        assert spawn.status_code == 200
+
+        # Wait for cat detection -> hiss -> flee -> clip MP4 encoding
+        clip_url = None
+        deadline = time.monotonic() + 12.0
+        while time.monotonic() < deadline:
+            evs = client.get("/api/events").json()["events"]
+            if evs and evs[0]["clip_url"]:
+                clip_url = evs[0]["clip_url"]
+                break
+            time.sleep(0.2)
+
+        assert clip_url is not None, "Expected demo cat intrusion to trigger hiss and save MP4 clip"
+
+        # Verify Range-capable MP4 clip download
+        clip_resp = client.get(clip_url, headers={"Range": "bytes=0-1023"})
+        assert clip_resp.status_code == 206
+        assert clip_resp.headers["content-type"] == "video/mp4"
+        assert len(clip_resp.content) == 1024
+
+        # Verify report reflects the intrusion
+        rep = client.get("/api/reports?days=7").json()
+        assert rep["today_count"] >= 1
+        assert rep["total_hiss_bursts"] >= 1

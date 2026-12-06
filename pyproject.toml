@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "catguard"
+version = "1.0.0"
+description = "Low-latency edge AI cat deterrent for M5Stack LLM630 Compute Kit"
+requires-python = ">=3.10"
+
+[project.scripts]
+catguard = "catguard.main:main"
+
+[tool.setuptools.packages.find]
+include = ["catguard*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
