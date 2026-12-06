@@ -280,3 +280,30 @@ def test_fastapi_portal_end_to_end_demo_intrusion(tmp_path: Path) -> None:
         rep = client.get("/api/reports?days=7").json()
         assert rep["today_count"] >= 1
         assert rep["total_hiss_bursts"] >= 1
+
+
+def test_stackflow_320_defaults_and_box_parsing() -> None:
+    from catguard.backends.stackflow import StackFlowBackend
+
+    sf = StackFlowBackend()
+    assert sf.frame_width == 320
+    assert sf.frame_height == 320
+    assert sf.pron_threshold <= 0.30
+    info = sf.info()
+    assert info["frame_size"] == "320x320"
+    assert info["yolo_packets"] == 0
+
+    # StackFlow main_yolo formats confidence & bbox coordinates as 2-decimal strings in 320x320 pixel space
+    raw_items = [
+        {"class": "cat", "confidence": "0.68", "bbox": ["64.00", "96.00", "192.00", "256.00"]},
+        {"class": "person", "confidence": "0.82", "bbox": ["0.00", "0.00", "160.00", "320.00"]},
+    ]
+    dets = StackFlowBackend._parse_yolo_boxes(raw_items, 320, 320)
+    assert len(dets) == 2
+    assert dets[0].label == "cat"
+    assert abs(dets[0].confidence - 0.68) < 1e-6
+    assert abs(dets[0].x1 - 0.2) < 1e-6
+    assert abs(dets[0].y1 - 0.3) < 1e-6
+    assert abs(dets[0].x2 - 0.6) < 1e-6
+    assert abs(dets[0].y2 - 0.8) < 1e-6
+

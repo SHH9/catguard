@@ -46,9 +46,10 @@ class StackFlowBackend(VisionBackend):
         port: int = 10001,
         device: str = "axera_single_sc850sl",
         model: str = "yolo11n-npu1",
-        frame_width: int = 640,
-        frame_height: int = 360,
+        frame_width: int = 320,
+        frame_height: int = 320,
         rtsp_codec: str = "h264",
+        pron_threshold: float = 0.25,
     ) -> None:
         self.host = host
         self.port = port
@@ -57,6 +58,7 @@ class StackFlowBackend(VisionBackend):
         self.frame_width = frame_width
         self.frame_height = frame_height
         self.rtsp_codec = rtsp_codec
+        self.pron_threshold = pron_threshold
 
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -67,6 +69,7 @@ class StackFlowBackend(VisionBackend):
         self._last_error: str | None = None
         self._camera_work_id: str | None = None
         self._yolo_work_id: str | None = None
+        self._yolo_packets = 0
 
     def start(self) -> None:
         self._stop_event.clear()
@@ -93,8 +96,10 @@ class StackFlowBackend(VisionBackend):
             "host": f"{self.host}:{self.port}",
             "device": self.device,
             "model": self.model,
+            "frame_size": f"{self.frame_width}x{self.frame_height}",
             "ai_isp_night_vision": self.device == "axera_single_sc850sl",
             "connected": self._connected,
+            "yolo_packets": self._yolo_packets,
             "last_error": self._last_error,
         }
 
@@ -192,6 +197,7 @@ class StackFlowBackend(VisionBackend):
                         "response_format": "yolo.box",
                         "input": self._camera_work_id,
                         "enoutput": True,
+                        "pron_threshold": self.pron_threshold,
                     },
                 }
                 self._yolo_work_id = self._setup_unit(sock, buf, yolo_init)
@@ -199,16 +205,21 @@ class StackFlowBackend(VisionBackend):
                 self._connected = True
                 self._last_error = None
                 logger.info(
-                    "StackFlow pipeline active: camera=%s (%s) -> yolo=%s (%s)",
+                    "StackFlow pipeline active: camera=%s (%s @ %dx%d) -> yolo=%s (%s, pron=%.2f)",
                     self._camera_work_id,
                     self.device,
+                    self.frame_width,
+                    self.frame_height,
                     self._yolo_work_id,
                     self.model,
+                    self.pron_threshold,
                 )
 
                 latest_dets: list[Detection] = []
                 last_yolo_ts = time.monotonic()
                 yolo_interval_ms = 35.0
+                actual_w = self.frame_width
+                actual_h = self.frame_height
 
                 while not self._stop_event.is_set():
                     line = self._recv_line(sock, buf)
@@ -228,11 +239,16 @@ class StackFlowBackend(VisionBackend):
                     obj = msg.get("object")
                     data = msg.get("data")
 
-                    if work_id == self._yolo_work_id and obj == "yolo.box" and isinstance(data, list):
+                    if work_id == self._yolo_work_id and obj in ("yolo.box", "yolo.box.stream"):
                         now = time.monotonic()
-                        yolo_interval_ms = (now - last_yolo_ts) * 1000.0
+                        if self._yolo_packets > 0:
+                            yolo_interval_ms = (now - last_yolo_ts) * 1000.0
+                        else:
+                            logger.info("First StackFlow YOLO packet received (%s)", obj)
+                        self._yolo_packets += 1
                         last_yolo_ts = now
-                        latest_dets = self._parse_yolo_boxes(data, self.frame_width, self.frame_height)
+                        items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+                        latest_dets = self._parse_yolo_boxes(items, actual_w, actual_h)
 
                     elif work_id == self._camera_work_id and obj == "image.jpeg.base64" and isinstance(data, str):
                         raw = base64.b64decode(data)
@@ -240,6 +256,9 @@ class StackFlowBackend(VisionBackend):
                         bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                         if bgr is None:
                             continue
+                        actual_h, actual_w = bgr.shape[:2]
+                        if latest_dets and (time.monotonic() - last_yolo_ts) > 1.5:
+                            latest_dets = []
                         luma = float(np.mean(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)))
                         pkt = FramePacket(
                             frame=bgr,

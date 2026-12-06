@@ -202,8 +202,18 @@
   const canvas = $("zone-canvas");
   const ctx = canvas.getContext("2d");
 
+  let lastFeedAr = 0;
   function syncCanvasSize() {
-    const rect = $("viewport-wrap").getBoundingClientRect();
+    const img = $("live-stream");
+    const wrap = $("viewport-wrap");
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const ar = img.naturalWidth / img.naturalHeight;
+      if (Math.abs(ar - lastFeedAr) > 0.01) {
+        lastFeedAr = ar;
+        wrap.style.setProperty("--feed-ar", ar.toFixed(6));
+      }
+    }
+    const rect = wrap.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(rect.width * dpr));
     const h = Math.max(1, Math.round(rect.height * dpr));
