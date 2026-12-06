@@ -104,6 +104,9 @@ def detection_in_zone(
     return bbox_polygon_overlap_ratio(det, zone.points, grid=5) >= overlap_threshold
 
 
+ANIMAL_LABELS: tuple[str, ...] = ("cat", "dog", "bear", "teddy bear", "bird", "sheep")
+
+
 def evaluate_zones(
     detections: list[Detection],
     zones: list[Zone],
@@ -111,8 +114,9 @@ def evaluate_zones(
     trigger_mode: str = "paws",
     overlap_threshold: float = 0.15,
     target_labels: tuple[str, ...] = ("cat",),
+    max_person_height: float | None = None,
 ) -> list[tuple[Detection, Zone]]:
-    """Filter cat detections against exclusion and deterrent zones.
+    """Filter cat/animal detections against exclusion and deterrent zones.
 
     Returns list of (detection, matched_deter_zone) pairs.
     """
@@ -121,7 +125,10 @@ def evaluate_zones(
 
     matches: list[tuple[Detection, Zone]] = []
     for det in detections:
-        if det.label.lower() not in target_labels:
+        lbl = det.label.lower()
+        if lbl not in target_labels:
+            continue
+        if lbl == "person" and max_person_height is not None and det.height > max_person_height:
             continue
         if det.confidence < confidence_threshold:
             continue

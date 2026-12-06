@@ -202,9 +202,12 @@
             <div class="field-row">
               <label for="set-target-classes">Detection Target</label>
               <select id="set-target-classes" class="select-input">
-                <option value="cat">Cats Only (Production)</option>
-                <option value="cat_and_person">Cats + People (Easy Webcam Self-Test)</option>
+                <option value="animals">Cats &amp; All Animals (cat/dog/bear/bird · best for dark/fluffy cats)</option>
+                <option value="animals_and_small_person">Animals + Cat-Sized Silhouettes (catches backlit cats labeled "person", ignores adults)</option>
+                <option value="cat">Cats Only (Strict COCO "cat")</option>
+                <option value="cat_and_person">All Cats, Animals &amp; People (any size · overnight / self-test)</option>
               </select>
+              <span class="field-hint">Backlit black or fluffy cats are often called "dog", "bear", or small "person" by YOLO11n.</span>
             </div>
             <div class="field-row checkbox-row">
               <label><input id="set-low-light" type="checkbox" /> Software Low-Light Boost (CLAHE for USB/webcam night scenes)</label>

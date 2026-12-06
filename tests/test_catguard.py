@@ -67,9 +67,27 @@ def test_geometry_paw_anchor_and_exclusion() -> None:
     cat_masked = Detection(label="cat", confidence=0.92, x1=0.68, y1=0.52, x2=0.80, y2=0.72)
     assert evaluate_zones([cat_masked], [counter, mask], confidence_threshold=0.4) == []
 
-    # Non-cat (person) ignored
+    # Non-cat (person) ignored in strict cat mode
     person = Detection(label="person", confidence=0.95, x1=0.30, y1=0.30, x2=0.60, y2=0.75)
     assert evaluate_zones([person], [counter], confidence_threshold=0.4) == []
+
+    # Backlit fluffy black cat mislabeled as "bear" or cat-sized "person"
+    from catguard.geometry import ANIMAL_LABELS
+
+    fluffy_as_bear = Detection(label="bear", confidence=0.55, x1=0.40, y1=0.44, x2=0.56, y2=0.70)
+    assert len(evaluate_zones([fluffy_as_bear], [counter], confidence_threshold=0.4, target_labels=ANIMAL_LABELS)) == 1
+
+    cat_sized_person = Detection(label="person", confidence=0.52, x1=0.42, y1=0.42, x2=0.56, y2=0.70)
+    tall_adult = Detection(label="person", confidence=0.88, x1=0.25, y1=0.10, x2=0.65, y2=0.68)
+    small_matches = evaluate_zones(
+        [cat_sized_person, tall_adult],
+        [counter],
+        confidence_threshold=0.4,
+        target_labels=ANIMAL_LABELS + ("person",),
+        max_person_height=0.40,
+    )
+    assert len(small_matches) == 1
+    assert small_matches[0][0] == cat_sized_person
 
 
 def test_deterrent_state_machine_and_quiet_hours() -> None:

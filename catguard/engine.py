@@ -19,7 +19,7 @@ from .backends.stackflow import probe_stackflow
 from .config import ConfigStore, Zone
 from .database import EventDatabase
 from .deterrent import DeterrentController, DeterrentState
-from .geometry import Detection, evaluate_zones
+from .geometry import ANIMAL_LABELS, Detection, evaluate_zones
 from .recorder import ClipRecorder
 
 logger = logging.getLogger(__name__)
@@ -295,7 +295,17 @@ class CatGuardEngine:
             if settings.low_light_boost and pkt.night_mode and self.backend.name == "webcam":
                 frame = _apply_low_light_boost(frame)
 
-            target_labels = ("cat", "person") if settings.target_classes == "cat_and_person" else ("cat",)
+            max_person_height: float | None = None
+            if settings.target_classes == "cat":
+                target_labels: tuple[str, ...] = ("cat",)
+            elif settings.target_classes == "animals":
+                target_labels = ANIMAL_LABELS
+            elif settings.target_classes == "animals_and_small_person":
+                target_labels = ANIMAL_LABELS + ("person",)
+                max_person_height = 0.40
+            else:
+                target_labels = ANIMAL_LABELS + ("person",)
+
             matches = evaluate_zones(
                 pkt.detections,
                 zones,
@@ -303,6 +313,7 @@ class CatGuardEngine:
                 trigger_mode=settings.trigger_mode,
                 overlap_threshold=settings.overlap_threshold,
                 target_labels=target_labels,
+                max_person_height=max_person_height,
             )
 
             outcome = self.controller.step(matches, settings, now_mono=now_mono, now_wall=pkt.timestamp)

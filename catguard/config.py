@@ -38,7 +38,7 @@ class RuntimeSettings(BaseModel):
     confirm_frames: int = Field(default=2, ge=1, le=10)
     trigger_mode: Literal["paws", "overlap"] = "paws"
     overlap_threshold: float = Field(default=0.15, ge=0.02, le=0.9)
-    target_classes: Literal["cat", "cat_and_person"] = "cat"
+    target_classes: Literal["cat", "animals", "animals_and_small_person", "cat_and_person"] = "animals"
 
     # Deterrent audio
     hiss_profile: Literal[
