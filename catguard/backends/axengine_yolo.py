@@ -203,6 +203,30 @@ def _ensure_axera_libs_discoverable() -> None:
         ctypes.util.find_library = _patched_find  # type: ignore[assignment]
 
 
+class _VnpuAwareEngineLib:
+    """Proxy for axengine._axe_capi.engine_lib that retries AX_ENGINE_Init with VNPU1 when AI-ISP is active."""
+
+    def __init__(self, real_lib: Any) -> None:
+        self._real_lib = real_lib
+
+    def AX_ENGINE_Init(self, attr: Any) -> int:
+        ret = int(self._real_lib.AX_ENGINE_Init(attr))
+        if ret != 0 and int(attr.eHardMode) == 0:
+            # SC850SL AI-ISP initializes AX630C NPU in VNPU1 (eHardMode=1); match it
+            attr.eHardMode = 1
+            ret2 = int(self._real_lib.AX_ENGINE_Init(attr))
+            logger.info(
+                "AX_ENGINE_Init(mode=0) returned 0x%x; retried with VNPU1 (mode=1) -> 0x%x",
+                ret & 0xFFFFFFFF,
+                ret2 & 0xFFFFFFFF,
+            )
+            return ret2
+        return ret
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real_lib, name)
+
+
 class AxEngineYoloDetector:
     """Runs a compiled .axmodel YOLO detector directly on the AX630C NPU."""
 
@@ -218,7 +242,11 @@ class AxEngineYoloDetector:
         self.nms_threshold = nms_threshold
 
         _ensure_axera_libs_discoverable()
-        import axengine as ort  # Lazy import so NPU init happens after llm-camera sets VNPU
+        import axengine as ort
+        import axengine._axe_capi as axe_capi
+
+        if not isinstance(axe_capi.engine_lib, _VnpuAwareEngineLib):
+            axe_capi.engine_lib = _VnpuAwareEngineLib(axe_capi.engine_lib)
 
         t0 = time.monotonic()
         self._session = ort.InferenceSession(

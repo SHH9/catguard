@@ -68,11 +68,17 @@ systemctl daemon-reload
 systemctl restart catguard.service
 
 echo "==> [4/4] Waiting for CatGuard + AXEngine to initialize..."
-for i in $(seq 1 15); do
+for i in $(seq 1 18); do
   sleep 1
-  STATUS_JSON="$(python3 -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/api/status", timeout=2).read().decode())' 2>/dev/null || true)"
-  if echo "${STATUS_JSON}" | grep -q '"connected": true'; then
-    echo "${STATUS_JSON}" | python3 -m json.tool | grep -E '"detector_engine"|"model"|"frame_size"|"axengine_error"|"connected"' || true
+  OUT="$(python3 -c '
+import json, urllib.request
+data = json.loads(urllib.request.urlopen("http://127.0.0.1:8080/api/status", timeout=2).read())
+hw = data.get("hardware", {})
+if hw.get("connected"):
+    print(json.dumps({k: hw.get(k) for k in ("detector_engine", "model", "frame_size", "connected", "axengine_error")}, indent=2))
+' 2>/dev/null || true)"
+  if [ -n "${OUT}" ]; then
+    echo "${OUT}"
     break
   fi
 done
