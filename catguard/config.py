@@ -77,6 +77,12 @@ class RuntimeSettings(BaseModel):
     max_clip_s: float = Field(default=25.0, ge=5.0, le=60.0)
     max_clips_retained: int = Field(default=200, ge=10, le=2000)
 
+    # Home Assistant / HTTP Webhook
+    webhook_enabled: bool = False
+    webhook_url: str = ""
+    webhook_on_clear: bool = True
+    webhook_bearer_token: str = ""
+
 
 class AppConfig(BaseModel):
     """Top-level persisted configuration."""

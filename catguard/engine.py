@@ -21,6 +21,7 @@ from .database import EventDatabase
 from .deterrent import DeterrentController, DeterrentState
 from .geometry import ANIMAL_LABELS, Detection, evaluate_zones
 from .recorder import ClipRecorder
+from .webhook import WebhookNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,7 @@ class CatGuardEngine:
             target_fps=12.0,
             on_clip_saved=self._on_clip_saved,
         )
+        self.webhook = WebhookNotifier()
         self.controller = DeterrentController()
         self.backend: VisionBackend = self._create_backend(
             mode=mode,
@@ -139,6 +141,8 @@ class CatGuardEngine:
         self._telemetry_lock = threading.Lock()
         self._fps_times: deque[float] = deque(maxlen=30)
         self._active_event_id: int | None = None
+        self._active_zone_id: str | None = None
+        self._active_zone_name: str | None = None
         self._last_hiss_seq = 0
         self._last_hiss_profile = "compressed_air"
         self._last_hiss_volume = 0.85
@@ -217,6 +221,7 @@ class CatGuardEngine:
         self._stop_event.set()
         self.recorder.force_finalize()
         self.audio.stop()
+        self.webhook.stop()
         if self._thread:
             self._thread.join(timeout=4.0)
             self._thread = None
@@ -245,6 +250,25 @@ class CatGuardEngine:
         played_profile = self.audio.play(profile=chosen, volume=settings.hiss_volume)
         return {"played": True, "profile": played_profile, "volume": settings.hiss_volume}
 
+    def trigger_test_webhook(self, url: str | None = None, bearer_token: str | None = None) -> dict[str, Any]:
+        settings = self.config_store.get_settings()
+        target_url = (url if url is not None else settings.webhook_url).strip()
+        token = bearer_token if bearer_token is not None else settings.webhook_bearer_token
+        return self.webhook.send_sync(
+            target_url,
+            {
+                "event": "cat_detected",
+                "test": True,
+                "event_id": 0,
+                "zone_id": "test",
+                "zone_name": "Test Trigger",
+                "confidence": 0.99,
+                "night_mode": False,
+                "hiss_bursts": 1,
+            },
+            bearer_token=token,
+        )
+
     def get_latest_jpeg(self, last_seq: int = -1, timeout: float = 1.0) -> tuple[bytes | None, int]:
         with self._frame_cond:
             if self._frame_seq == last_seq:
@@ -268,6 +292,11 @@ class CatGuardEngine:
             "audio": {
                 "backend": self.audio.backend_name,
                 "has_custom_sound": self.audio.has_custom_sound(),
+            },
+            "webhook": {
+                "enabled": settings.webhook_enabled,
+                "configured": bool(settings.webhook_url.strip()),
+                "last_result": self.webhook.last_status(),
             },
             "storage": {
                 "clips_mb": self.recorder.storage_usage_mb(),
@@ -337,6 +366,8 @@ class CatGuardEngine:
             )
 
             if outcome.event_started and outcome.active_zone is not None:
+                self._active_zone_id = outcome.active_zone.id
+                self._active_zone_name = outcome.active_zone.name
                 self._active_event_id = self.db.create_event(
                     started_at=outcome.event_started_wall,
                     zone_id=outcome.active_zone.id,
@@ -352,13 +383,28 @@ class CatGuardEngine:
                         max_clip_s=settings.max_clip_s,
                         thumb_frame=clip_frame,
                     )
+                if settings.webhook_enabled and settings.webhook_url.strip():
+                    self.webhook.send_async(
+                        settings.webhook_url,
+                        {
+                            "event": "cat_detected",
+                            "event_id": self._active_event_id,
+                            "zone_id": outcome.active_zone.id,
+                            "zone_name": outcome.active_zone.name,
+                            "confidence": round(outcome.max_confidence, 3),
+                            "night_mode": pkt.night_mode,
+                            "hiss_bursts": outcome.hiss_bursts,
+                        },
+                        bearer_token=settings.webhook_bearer_token,
+                    )
 
             if outcome.trigger_hiss:
                 self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
 
             if outcome.event_ended and self._active_event_id is not None:
+                ended_event_id = self._active_event_id
                 self.db.finish_event(
-                    self._active_event_id,
+                    ended_event_id,
                     ended_at=outcome.event_ended_wall,
                     duration_s=outcome.duration_s,
                     max_confidence=outcome.max_confidence,
@@ -366,7 +412,25 @@ class CatGuardEngine:
                     deterred=outcome.deterred,
                 )
                 self.recorder.mark_event_ended(post_roll_s=settings.post_roll_s)
+                if settings.webhook_enabled and settings.webhook_on_clear and settings.webhook_url.strip():
+                    self.webhook.send_async(
+                        settings.webhook_url,
+                        {
+                            "event": "cat_cleared",
+                            "event_id": ended_event_id,
+                            "zone_id": self._active_zone_id,
+                            "zone_name": self._active_zone_name,
+                            "duration_s": round(outcome.duration_s, 2),
+                            "confidence": round(outcome.max_confidence, 3),
+                            "hiss_bursts": outcome.hiss_bursts,
+                            "deterred": outcome.deterred,
+                            "night_mode": pkt.night_mode,
+                        },
+                        bearer_token=settings.webhook_bearer_token,
+                    )
                 self._active_event_id = None
+                self._active_zone_id = None
+                self._active_zone_name = None
                 with self._telemetry_lock:
                     self._last_event_update_seq += 1
 

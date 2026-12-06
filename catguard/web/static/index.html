@@ -307,6 +307,28 @@
               </div>
             </div>
           </fieldset>
+
+          <fieldset class="form-group">
+            <legend>Home Assistant / Webhook</legend>
+            <div class="field-row checkbox-row">
+              <label><input id="set-webhook-enabled" type="checkbox" /> Enable Webhook on Detection (toggle lights, alerts, etc.)</label>
+            </div>
+            <div class="field-row">
+              <label for="set-webhook-url">Webhook URL</label>
+              <div class="upload-row">
+                <input id="set-webhook-url" class="text-input mono" type="url" placeholder="http://homeassistant.local:8123/api/webhook/catguard" style="flex:1;min-width:220px;" />
+                <button type="button" id="btn-test-webhook" class="btn btn-secondary btn-sm">Test Webhook</button>
+              </div>
+              <span class="field-hint">In Home Assistant: Settings → Automations → Add Trigger → Webhook. Payload sends <code>{"event":"cat_detected","zone_name":...}</code>.</span>
+            </div>
+            <div class="field-row checkbox-row">
+              <label><input id="set-webhook-on-clear" type="checkbox" /> Also send <code>"cat_cleared"</code> when cat leaves (great for turning lights back off)</label>
+            </div>
+            <div class="field-row">
+              <label for="set-webhook-token">Bearer Token <span class="muted">(optional — leave blank for standard HA Webhooks)</span></label>
+              <input id="set-webhook-token" class="text-input mono" type="password" placeholder="Optional Authorization: Bearer token" autocomplete="off" />
+            </div>
+          </fieldset>
         </form>
 
         <aside class="surface-panel">

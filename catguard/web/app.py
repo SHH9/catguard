@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -42,6 +42,10 @@ class SettingsPatch(BaseModel):
     post_roll_s: float | None = Field(default=None, ge=0.5, le=10.0)
     max_clip_s: float | None = Field(default=None, ge=5.0, le=60.0)
     max_clips_retained: int | None = Field(default=None, ge=10, le=2000)
+    webhook_enabled: bool | None = None
+    webhook_url: str | None = None
+    webhook_on_clear: bool | None = None
+    webhook_bearer_token: str | None = None
 
 
 class DemoPoint(BaseModel):
@@ -176,6 +180,17 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     async def toggle_arm(armed: bool = Query(...)) -> dict[str, Any]:
         updated = engine.config_store.update_settings({"armed": armed})
         return {"armed": updated.armed}
+
+    @app.post("/api/actions/test-webhook")
+    async def test_webhook(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+        body = payload or {}
+        try:
+            return engine.trigger_test_webhook(
+                url=body.get("url"),
+                bearer_token=body.get("bearer_token"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/sounds/custom")
     async def upload_custom_sound(file: UploadFile = File(...)) -> dict[str, Any]:

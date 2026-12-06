@@ -374,3 +374,79 @@ def test_axengine_yolo_6head_and_3head_decoding() -> None:
     assert abs(dets3[0].x1 - dets6[0].x1) < 1e-4
 
 
+def test_home_assistant_webhook_delivery(tmp_path: Path) -> None:
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    received: list[tuple[dict, str | None]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            received.append((json.loads(raw.decode("utf-8")), self.headers.get("Authorization")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, _fmt: str, *_args) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    try:
+        webhook_url = f"http://127.0.0.1:{port}/api/webhook/catguard"
+        engine = CatGuardEngine(data_dir=tmp_path / "data", mode="demo")
+        engine.config_store.update_settings(
+            {
+                "confirm_frames": 2,
+                "leave_grace_s": 0.4,
+                "cooldown_s": 0.5,
+                "record_clips": False,
+                "webhook_enabled": True,
+                "webhook_url": webhook_url,
+                "webhook_on_clear": True,
+                "webhook_bearer_token": "ha-secret-token",
+            }
+        )
+        app = create_app(engine, manage_lifecycle=True)
+
+        with TestClient(app) as client:
+            # 1) Test Webhook endpoint
+            res = client.post("/api/actions/test-webhook", json={"url": webhook_url, "bearer_token": "ha-secret-token"})
+            assert res.status_code == 200
+            assert res.json()["ok"] is True
+            assert res.json()["status_code"] == 200
+            assert received[-1][0]["event"] == "cat_detected"
+            assert received[-1][0]["test"] is True
+            assert received[-1][1] == "Bearer ha-secret-token"
+
+            received.clear()
+
+            # 2) Trigger real demo intrusion -> should fire cat_detected AND cat_cleared
+            assert client.post("/api/demo/spawn", json={"x": 0.5, "y": 0.66}).status_code == 200
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                events = [p.get("event") for p, _ in received]
+                if "cat_detected" in events and "cat_cleared" in events:
+                    break
+                time.sleep(0.15)
+
+            events = [p.get("event") for p, _ in received]
+            assert "cat_detected" in events
+            assert "cat_cleared" in events
+
+            # 3) Verify bulk clear endpoint works too
+            clr = client.delete("/api/events")
+            assert clr.status_code == 200
+            assert clr.json()["deleted_count"] >= 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+

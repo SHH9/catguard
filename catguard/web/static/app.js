@@ -826,9 +826,24 @@
     $("set-postroll").value = settings.post_roll_s;
     $("set-retain").value = settings.max_clips_retained;
 
+    $("set-webhook-enabled").checked = Boolean(settings.webhook_enabled);
+    $("set-webhook-url").value = settings.webhook_url || "";
+    $("set-webhook-on-clear").checked = settings.webhook_on_clear !== false;
+    $("set-webhook-token").value = settings.webhook_bearer_token || "";
+
     // Hardware diagnostics
     const meta = $("hardware-meta");
     const hw = status.hardware || {};
+    const wh = status.webhook || {};
+    const whSummary = !wh.enabled
+      ? "Disabled"
+      : wh.last_result
+        ? wh.last_result.ok
+          ? `Enabled (last: HTTP ${wh.last_result.status_code})`
+          : `Error: ${wh.last_result.error || "failed"}`
+        : wh.configured
+          ? "Enabled (idle)"
+          : "Enabled (no URL)";
     const rows = [
       ["Backend", hw.backend || "—"],
       ["Platform", hw.hardware || "—"],
@@ -839,6 +854,7 @@
       ["Dynamic Range", hw.hdr_mode || "—"],
       ["Audio Output", status.audio?.backend || "—"],
       ["Custom Hiss WAV", status.audio?.has_custom_sound ? "Uploaded" : "Not set"],
+      ["Home Assistant Webhook", whSummary],
       ["Clip Storage", `${status.storage?.clips_mb ?? 0} MB`],
       ["Data Dir", status.storage?.data_dir || "—"],
     ];
@@ -958,9 +974,43 @@
         pre_roll_s: Number($("set-preroll").value),
         post_roll_s: Number($("set-postroll").value),
         max_clips_retained: Number($("set-retain").value),
+        webhook_enabled: $("set-webhook-enabled").checked,
+        webhook_url: $("set-webhook-url").value.trim(),
+        webhook_on_clear: $("set-webhook-on-clear").checked,
+        webhook_bearer_token: $("set-webhook-token").value.trim(),
       };
       await api("/api/settings", { method: "PATCH", body: JSON.stringify(payload) });
       showToast("Settings saved");
+      loadSettingsAndStatus();
+    });
+
+    $("btn-test-webhook").addEventListener("click", async () => {
+      const url = $("set-webhook-url").value.trim();
+      const token = $("set-webhook-token").value.trim();
+      if (!url) {
+        showToast("Enter a Webhook URL first");
+        return;
+      }
+      const btn = $("btn-test-webhook");
+      btn.disabled = true;
+      btn.textContent = "Testing...";
+      try {
+        const res = await api("/api/actions/test-webhook", {
+          method: "POST",
+          body: JSON.stringify({ url, bearer_token: token }),
+        });
+        if (res.ok) {
+          showToast(`Webhook OK — HTTP ${res.status_code} (${res.latency_ms} ms)`);
+        } else {
+          showToast(`Webhook failed: ${res.error || "Unknown error"}`);
+        }
+        loadSettingsAndStatus();
+      } catch (err) {
+        showToast(`Webhook test failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Test Webhook";
+      }
     });
 
     $("btn-audition-sound").addEventListener("click", async () => {
