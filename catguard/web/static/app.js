@@ -836,6 +836,7 @@
       ["Detector Engine", hw.detector_engine || "—"],
       ["AI Model", hw.model || "Simulated YOLO11n-npu1"],
       ["Frame Size", hw.frame_size || "—"],
+      ["Dynamic Range", hw.hdr_mode || "—"],
       ["Audio Output", status.audio?.backend || "—"],
       ["Custom Hiss WAV", status.audio?.has_custom_sound ? "Uploaded" : "Not set"],
       ["Clip Storage", `${status.storage?.clips_mb ?? 0} MB`],
@@ -905,6 +906,13 @@
     $("report-days").addEventListener("change", loadReportsAndClips);
     $("clip-zone-filter").addEventListener("change", loadReportsAndClips);
     $("btn-refresh-reports").addEventListener("click", loadReportsAndClips);
+    $("btn-clear-clips").addEventListener("click", async () => {
+      if (!window.confirm("Delete all recorded events and video clips?")) return;
+      const res = await api("/api/events", { method: "DELETE" });
+      showToast(`Cleared ${res.deleted_count ?? 0} event(s)`);
+      loadReportsAndClips();
+      loadRecentEvents();
+    });
 
     // Modal
     $("btn-close-modal").addEventListener("click", closeClipModal);

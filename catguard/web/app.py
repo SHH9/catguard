@@ -209,6 +209,13 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
         engine.recorder.delete_files(removed.get("clip_filename"), removed.get("thumb_filename"))
         return {"deleted": event_id}
 
+    @app.delete("/api/events")
+    async def clear_all_events() -> dict[str, Any]:
+        files = engine.db.clear_all_events()
+        for clip_fn, thumb_fn in files:
+            engine.recorder.delete_files(clip_fn, thumb_fn)
+        return {"deleted_count": len(files)}
+
     @app.get("/api/reports")
     async def get_reports(days: int = Query(default=7, ge=1, le=90)) -> dict[str, Any]:
         return engine.db.get_report(days=days)

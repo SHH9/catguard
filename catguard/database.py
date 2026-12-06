@@ -140,6 +140,13 @@ class EventDatabase:
             conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
             return self._row_to_dict(row)
 
+    def clear_all_events(self) -> list[tuple[str | None, str | None]]:
+        """Delete all events and return their (clip_filename, thumb_filename) pairs for file cleanup."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT clip_filename, thumb_filename FROM events").fetchall()
+            conn.execute("DELETE FROM events")
+            return [(r["clip_filename"], r["thumb_filename"]) for r in rows]
+
     def prune_old_clips(self, max_retained: int) -> list[tuple[str | None, str | None]]:
         """Clear clip references beyond the newest `max_retained` clipped events.
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import socket
 import threading
 import time
@@ -110,6 +111,7 @@ class StackFlowBackend(VisionBackend):
         self._active_model = self.model
         self._active_frame_w = self.frame_width
         self._active_frame_h = self.frame_height
+        self._hdr_mode = "SDR Linear (75 dB)"
         self._camera_work_id: str | None = None
         self._yolo_work_id: str | None = None
         self._yolo_packets = 0
@@ -141,6 +143,7 @@ class StackFlowBackend(VisionBackend):
             "detector_engine": self._active_engine,
             "model": self._active_model,
             "frame_size": f"{self._active_frame_w}x{self._active_frame_h}",
+            "hdr_mode": self._hdr_mode,
             "ai_isp_night_vision": self.device == "axera_single_sc850sl",
             "connected": self._connected,
             "yolo_packets": self._yolo_packets,
@@ -203,12 +206,19 @@ class StackFlowBackend(VisionBackend):
     def _run_loop(self) -> None:
         ax_detector: AxEngineYoloDetector | None = None
         ax_disabled = False
+        hdr_env = os.environ.get("CATGUARD_CAMERA_HDR", "auto").strip().lower()
+        hdr_disabled = hdr_env in ("0", "false", "off", "no")
 
         while not self._stop_event.is_set():
             sock: socket.socket | None = None
             try:
                 use_axengine = self.axmodel_path is not None and not ax_disabled
                 cam_w, cam_h = (640, 360) if use_axengine else (self.frame_width, self.frame_height)
+                use_hdr = (
+                    not hdr_disabled
+                    and self.device == "axera_single_sc850sl"
+                    and Path("/opt/etc/sc850sl_hdr_2x.bin").is_file()
+                )
 
                 logger.info("Connecting to M5Stack StackFlow at %s:%s", self.host, self.port)
                 sock = socket.create_connection((self.host, self.port), timeout=5.0)
@@ -221,22 +231,34 @@ class StackFlowBackend(VisionBackend):
                 buf = [""]
 
                 rtsp_str = "rtsp.1280x720.h265" if self.rtsp_codec == "h265" else "rtsp.1280x720.h264"
+                cam_data: dict[str, Any] = {
+                    "response_format": "image.jpeg.base64",
+                    "input": self.device,
+                    "enoutput": True,
+                    "frame_width": cam_w,
+                    "frame_height": cam_h,
+                    "enable_webstream": False,
+                    "rtsp": rtsp_str,
+                }
+                if use_hdr:
+                    cam_data["VinParam.eHdrMode"] = 2  # AX_SNS_HDR_2X_MODE (100 dB WDR)
+
                 cam_init = {
                     "request_id": "camera_001",
                     "work_id": "camera",
                     "action": "setup",
                     "object": "camera.setup",
-                    "data": {
-                        "response_format": "image.jpeg.base64",
-                        "input": self.device,
-                        "enoutput": True,
-                        "frame_width": cam_w,
-                        "frame_height": cam_h,
-                        "enable_webstream": False,
-                        "rtsp": rtsp_str,
-                    },
+                    "data": cam_data,
                 }
-                self._camera_work_id = self._setup_unit(sock, buf, cam_init)
+                try:
+                    self._camera_work_id = self._setup_unit(sock, buf, cam_init)
+                    self._hdr_mode = "HDR 2X (100 dB)" if use_hdr else "SDR Linear (75 dB)"
+                except Exception as exc:
+                    if use_hdr:
+                        logger.warning("SC850SL HDR 2X setup failed (%s); falling back to SDR Linear", exc)
+                        hdr_disabled = True
+                        continue
+                    raise
 
                 # Initialize pyaxengine AFTER llm-camera starts so AX_ENGINE_GetVNPUAttr sees AI-ISP VNPU1
                 if use_axengine and ax_detector is None:
