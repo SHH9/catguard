@@ -21,6 +21,7 @@ class FramePacket:
     inference_ms: float = 0.0
     ambient_luma: float = 0.0
     night_mode: bool = False
+    raw_jpeg: bytes | None = None
 
 
 class VisionBackend(ABC):

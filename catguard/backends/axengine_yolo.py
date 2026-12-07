@@ -259,6 +259,7 @@ class AxEngineYoloDetector:
         self._input_name: str = inp.name
         self.input_h, self.input_w, self.layout = _infer_hw_layout(list(inp.shape))
         self._pad_buf = np.full((self.input_h, self.input_w, 3), 114, dtype=np.uint8)
+        self._last_fit_hw: tuple[int, int] | None = None
         logger.info(
             "Loaded AXEngine model %s (%dx%d %s, outputs=%d) in %.1f ms",
             self.model_path.name,
@@ -277,10 +278,16 @@ class AxEngineYoloDetector:
         new_w = max(1, int(round(orig_w * scale)))
         new_h = max(1, int(round(orig_h * scale)))
 
-        resized = cv2.resize(bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-        self._pad_buf.fill(114)
-        self._pad_buf[:new_h, :new_w] = rgb
+        src = bgr if (new_w == orig_w and new_h == orig_h) else cv2.resize(
+            bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR
+        )
+        if self._last_fit_hw != (new_h, new_w):
+            self._pad_buf.fill(114)
+            self._last_fit_hw = (new_h, new_w)
+        if new_w == self.input_w:
+            cv2.cvtColor(src, cv2.COLOR_BGR2RGB, dst=self._pad_buf[:new_h])
+        else:
+            self._pad_buf[:new_h, :new_w] = cv2.cvtColor(src, cv2.COLOR_BGR2RGB)
 
         if self.layout == "NHWC":
             inp_tensor = self._pad_buf[None, ...]

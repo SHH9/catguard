@@ -90,10 +90,10 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
             while True:
                 if await request.is_disconnected():
                     break
-                jpg, seq = await loop.run_in_executor(None, engine.get_latest_jpeg, seq, 0.5)
-                if jpg is None:
-                    await asyncio.sleep(0.05)
+                jpg, new_seq = await loop.run_in_executor(None, engine.get_latest_jpeg, seq, 0.5)
+                if jpg is None or new_seq == seq:
                     continue
+                seq = new_seq
                 yield (
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n"
@@ -101,12 +101,11 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
                     + jpg
                     + b"\r\n"
                 )
-                await asyncio.sleep(0.01)
 
         return StreamingResponse(
             frame_generator(),
             media_type="multipart/x-mixed-replace; boundary=frame",
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
     # -- WebSocket Live Telemetry ---------------------------------------------------------
@@ -114,10 +113,12 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     @app.websocket("/api/ws")
     async def ws_telemetry(ws: WebSocket) -> None:
         await ws.accept()
+        loop = asyncio.get_running_loop()
+        seq = -1
         try:
             while True:
-                await ws.send_json(engine.get_telemetry())
-                await asyncio.sleep(0.10)
+                snap, seq = await loop.run_in_executor(None, engine.wait_telemetry, seq, 0.25)
+                await ws.send_json(snap)
         except (WebSocketDisconnect, RuntimeError):
             pass
 

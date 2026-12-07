@@ -540,4 +540,102 @@ def test_filter_living_detections() -> None:
     assert kept == ["cat", "person", "dog"]
 
 
+def test_stackflow_session_reader_drops_stale_frames() -> None:
+    import json
+    import socket
+    from catguard.backends.stackflow import _StackFlowSessionReader
+
+    srv_sock, cli_sock = socket.socketpair()
+    reader = _StackFlowSessionReader(
+        cli_sock,
+        camera_work_id="camera.1000",
+        yolo_work_id="yolo.1001",
+    )
+    reader.start()
+    try:
+        # Blast 25 camera frames and 3 YOLO packets back-to-back while consumer is busy
+        for i in range(25):
+            msg = {
+                "work_id": "camera.1000",
+                "object": "image.jpeg.base64",
+                "data": f"frame_{i}",
+            }
+            srv_sock.sendall((json.dumps(msg) + "\n").encode("utf-8"))
+            if i in (5, 15, 24):
+                ymsg = {
+                    "work_id": "yolo.1001",
+                    "object": "yolo.box",
+                    "data": [{"class": "cat", "confidence": "0.91", "bbox": [10, 20, 100, 120]}],
+                }
+                srv_sock.sendall((json.dumps(ymsg) + "\n").encode("utf-8"))
+
+        # Let reader thread drain all 25 frames
+        deadline = time.monotonic() + 2.0
+        while reader.dropped_frames < 24 and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        item = reader.pop_latest_frame(timeout=0.5)
+        assert item is not None
+        b64, _ts, yolo_items, _last_y, _y_ms, y_pkts, dropped = item
+        assert b64 == "frame_24", f"Expected newest frame_24, got {b64}"
+        assert dropped == 24
+        assert y_pkts == 3
+        assert len(yolo_items) == 1 and yolo_items[0]["class"] == "cat"
+
+        # Confirm zero backlog remains
+        assert reader.pop_latest_frame(timeout=0.05) is None
+    finally:
+        reader.stop()
+        cli_sock.close()
+        srv_sock.close()
+
+
+def test_engine_raw_jpeg_passthrough_and_wait_telemetry(tmp_path: Path) -> None:
+    from catguard.backends.base import FramePacket, VisionBackend
+
+    sentinel_jpeg = b"\xff\xd8\xff\xe0RAW_HW_JPEG_SENTINEL\xff\xd9"
+
+    class _StubBackend(VisionBackend):
+        name = "stackflow"
+
+        def __init__(self) -> None:
+            self._emitted = False
+
+        def start(self) -> None:
+            return
+
+        def stop(self) -> None:
+            return
+
+        def read(self) -> FramePacket | None:
+            if self._emitted:
+                time.sleep(0.05)
+                return None
+            self._emitted = True
+            return FramePacket(
+                frame=np.zeros((180, 320, 3), dtype=np.uint8),
+                detections=[Detection("cat", 0.92, 0.2, 0.2, 0.4, 0.5)],
+                timestamp=time.time(),
+                inference_ms=42.0,
+                ambient_luma=120.0,
+                night_mode=False,
+                raw_jpeg=sentinel_jpeg,
+            )
+
+    engine = CatGuardEngine(data_dir=tmp_path / "data", mode="demo")
+    engine.backend = _StubBackend()
+    engine.start()
+    try:
+        jpg, seq = engine.get_latest_jpeg(last_seq=0, timeout=2.0)
+        assert seq >= 1
+        assert jpg == sentinel_jpeg, "Expected engine to pass through raw hardware JPEG without CPU re-encoding"
+
+        snap, tseq = engine.wait_telemetry(last_seq=0, timeout=2.0)
+        assert tseq >= 1
+        assert len(snap["detections"]) == 1
+        assert snap["detections"][0]["label"] == "cat"
+    finally:
+        engine.stop()
+
+
 

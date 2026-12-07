@@ -57,7 +57,21 @@ class ClipRecorder:
         with self._lock:
             return self._recording
 
-    def push_frame(self, frame: np.ndarray, pre_roll_s: float = 3.0, ts: float | None = None) -> None:
+    def should_accept_frame(self, ts: float | None = None) -> bool:
+        """Return True if a frame at timestamp `ts` would be sampled (not throttled)."""
+        now = ts if ts is not None else time.monotonic()
+        min_interval = 1.0 / self.target_fps
+        with self._lock:
+            return (now - self._last_sample_ts) >= min_interval * 0.85
+
+    def push_frame(
+        self,
+        frame: np.ndarray,
+        pre_roll_s: float = 3.0,
+        ts: float | None = None,
+        *,
+        copy_frame: bool = True,
+    ) -> None:
         """Feed every annotated frame; internally throttled to `target_fps`."""
         now = ts if ts is not None else time.monotonic()
         min_interval = 1.0 / self.target_fps
@@ -65,19 +79,19 @@ class ClipRecorder:
             if now - self._last_sample_ts < min_interval * 0.85:
                 return
             self._last_sample_ts = now
-            copy = frame.copy()
+            stored = frame.copy() if copy_frame else frame
 
             max_pre_frames = max(6, int(pre_roll_s * self.target_fps))
             if self._preroll.maxlen != max_pre_frames:
                 self._preroll = deque(self._preroll, maxlen=max_pre_frames)
-            self._preroll.append(BufferedFrame(ts=now, frame=copy))
+            self._preroll.append(BufferedFrame(ts=now, frame=stored))
 
             if not self._recording:
                 return
 
-            self._clip_frames.append(copy)
+            self._clip_frames.append(stored)
             if self._thumb_frame is None:
-                self._thumb_frame = copy
+                self._thumb_frame = stored
 
             elapsed = now - self._record_started_ts
             should_finish = elapsed >= self._max_clip_s or (

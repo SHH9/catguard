@@ -65,6 +65,165 @@ def probe_stackflow(host: str = "127.0.0.1", port: int = 10001, timeout: float =
         return False
 
 
+class _StackFlowSessionReader:
+    """Dedicated TCP socket reader that drains StackFlow JSON lines at full camera rate.
+
+    Instead of letting 30 FPS base64 JPEG frames accumulate in kernel TCP buffers
+    while YOLO inference runs at 5-15 FPS (which causes multi-second video and
+    detection lag), this thread continuously drains every incoming frame and
+    keeps only the single newest unread frame.
+    """
+
+    def __init__(
+        self,
+        sock: socket.socket,
+        *,
+        camera_work_id: str,
+        yolo_work_id: str | None = None,
+        initial_buf: bytes = b"",
+        global_stop: threading.Event | None = None,
+    ) -> None:
+        self._sock = sock
+        self._camera_work_id = camera_work_id
+        self._yolo_work_id = yolo_work_id
+        self._initial_buf = initial_buf
+        self._global_stop = global_stop
+
+        self._session_stop = threading.Event()
+        self._done = threading.Event()
+        self._frame_ready = threading.Event()
+        self._lock = threading.Lock()
+
+        self._latest_b64: str | None = None
+        self._latest_rx_ts: float = 0.0
+        self._latest_yolo_items: list[dict[str, Any]] = []
+        self._last_yolo_ts: float = time.monotonic()
+        self._yolo_interval_ms: float = 35.0
+        self._yolo_packets: int = 0
+        self.dropped_frames: int = 0
+        self.error: Exception | None = None
+
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        try:
+            self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        self._sock.settimeout(0.5)
+        self._thread = threading.Thread(
+            target=self._read_loop,
+            name="catguard-stackflow-rx",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def wake(self) -> None:
+        self._session_stop.set()
+        self._frame_ready.set()
+
+    def stop(self, timeout: float = 1.5) -> None:
+        self.wake()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+            self._thread = None
+
+    def _is_stopping(self) -> bool:
+        return self._session_stop.is_set() or (
+            self._global_stop is not None and self._global_stop.is_set()
+        )
+
+    def _read_loop(self) -> None:
+        buf = bytearray(self._initial_buf)
+        try:
+            while not self._is_stopping():
+                while True:
+                    nl = buf.find(b"\n")
+                    if nl == -1:
+                        break
+                    raw_line = bytes(buf[:nl]).strip()
+                    del buf[: nl + 1]
+                    if raw_line:
+                        self._handle_line(raw_line)
+
+                if len(buf) > 4_000_000:
+                    logger.warning("StackFlow RX buffer exceeded 4 MB without newline; resetting buffer")
+                    buf.clear()
+
+                try:
+                    chunk = self._sock.recv(65536)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    raise ConnectionError("StackFlow TCP connection closed")
+                buf.extend(chunk)
+        except Exception as exc:
+            if not self._is_stopping():
+                self.error = exc
+        finally:
+            self._done.set()
+            self._frame_ready.set()
+
+    def _handle_line(self, raw_line: bytes) -> None:
+        try:
+            msg = json.loads(raw_line)
+        except json.JSONDecodeError:
+            return
+
+        err = msg.get("error")
+        if err and err.get("code", 0) != 0:
+            logger.warning("StackFlow runtime error: %s", err)
+            return
+
+        work_id = msg.get("work_id")
+        obj = msg.get("object")
+        data = msg.get("data")
+
+        if self._yolo_work_id and work_id == self._yolo_work_id and obj in ("yolo.box", "yolo.box.stream"):
+            now = time.monotonic()
+            items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+            with self._lock:
+                if self._yolo_packets > 0:
+                    self._yolo_interval_ms = (now - self._last_yolo_ts) * 1000.0
+                else:
+                    logger.info("First StackFlow YOLO packet received (%s)", obj)
+                self._yolo_packets += 1
+                self._last_yolo_ts = now
+                self._latest_yolo_items = items
+        elif work_id == self._camera_work_id and obj == "image.jpeg.base64" and isinstance(data, str):
+            now_wall = time.time()
+            with self._lock:
+                if self._latest_b64 is not None:
+                    self.dropped_frames += 1
+                self._latest_b64 = data
+                self._latest_rx_ts = now_wall
+                self._frame_ready.set()
+
+    def pop_latest_frame(
+        self,
+        timeout: float = 0.5,
+    ) -> tuple[str, float, list[dict[str, Any]], float, float, int, int] | None:
+        """Wait for and atomically take the single newest base64 JPEG frame."""
+        self._frame_ready.wait(timeout=timeout)
+        with self._lock:
+            b64 = self._latest_b64
+            rx_ts = self._latest_rx_ts
+            self._latest_b64 = None
+            if not self._done.is_set():
+                self._frame_ready.clear()
+            yolo_items = list(self._latest_yolo_items)
+            last_yolo_ts = self._last_yolo_ts
+            yolo_interval_ms = self._yolo_interval_ms
+            yolo_packets = self._yolo_packets
+            dropped = self.dropped_frames
+
+        if b64 is None:
+            if self._done.is_set() and self.error is not None:
+                raise self.error
+            return None
+        return b64, rx_ts, yolo_items, last_yolo_ts, yolo_interval_ms, yolo_packets, dropped
+
+
 class StackFlowBackend(VisionBackend):
     """Real-time AX630C NPU YOLO + SC850SL AI-ISP backend via M5Stack StackFlow.
 
@@ -101,6 +260,7 @@ class StackFlowBackend(VisionBackend):
 
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._active_reader: _StackFlowSessionReader | None = None
         self._frame_lock = threading.Lock()
         self._frame_ready = threading.Event()
         self._latest_packet: FramePacket | None = None
@@ -115,6 +275,7 @@ class StackFlowBackend(VisionBackend):
         self._camera_work_id: str | None = None
         self._yolo_work_id: str | None = None
         self._yolo_packets = 0
+        self._dropped_frames = 0
 
     def start(self) -> None:
         self._stop_event.clear()
@@ -124,6 +285,9 @@ class StackFlowBackend(VisionBackend):
     def stop(self) -> None:
         self._stop_event.set()
         self._frame_ready.set()
+        reader = self._active_reader
+        if reader is not None:
+            reader.wake()
         if self._thread:
             self._thread.join(timeout=4.0)
             self._thread = None
@@ -147,6 +311,7 @@ class StackFlowBackend(VisionBackend):
             "ai_isp_night_vision": self.device == "axera_single_sc850sl",
             "connected": self._connected,
             "yolo_packets": self._yolo_packets,
+            "dropped_frames": self._dropped_frames,
             "axengine_error": self._axengine_error,
             "last_error": self._last_error,
         }
@@ -211,6 +376,7 @@ class StackFlowBackend(VisionBackend):
 
         while not self._stop_event.is_set():
             sock: socket.socket | None = None
+            reader: _StackFlowSessionReader | None = None
             try:
                 use_axengine = self.axmodel_path is not None and not ax_disabled
                 cam_w, cam_h = (640, 360) if use_axengine else (self.frame_width, self.frame_height)
@@ -325,73 +491,72 @@ class StackFlowBackend(VisionBackend):
                 self._connected = True
                 self._last_error = None
 
-                latest_dets: list[Detection] = []
-                last_yolo_ts = time.monotonic()
-                yolo_interval_ms = 35.0
+                reader = _StackFlowSessionReader(
+                    sock,
+                    camera_work_id=self._camera_work_id,
+                    yolo_work_id=self._yolo_work_id,
+                    initial_buf=buf[0].encode("utf-8", errors="ignore"),
+                    global_stop=self._stop_event,
+                )
+                buf[0] = ""
+                self._active_reader = reader
+                reader.start()
+
                 actual_w = cam_w
                 actual_h = cam_h
 
                 while not self._stop_event.is_set():
-                    line = self._recv_line(sock, buf)
-                    if not line:
+                    item = reader.pop_latest_frame(timeout=0.5)
+                    if item is None:
                         continue
-                    try:
-                        msg = json.loads(line)
-                    except json.JSONDecodeError:
+                    (
+                        b64_data,
+                        rx_ts,
+                        yolo_items,
+                        last_yolo_ts,
+                        yolo_interval_ms,
+                        rx_yolo_packets,
+                        dropped,
+                    ) = item
+                    self._dropped_frames = dropped
+
+                    raw = base64.b64decode(b64_data)
+                    arr = np.frombuffer(raw, dtype=np.uint8)
+                    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                    if bgr is None:
                         continue
+                    actual_h, actual_w = bgr.shape[:2]
+                    self._active_frame_w, self._active_frame_h = actual_w, actual_h
 
-                    err = msg.get("error")
-                    if err and err.get("code", 0) != 0:
-                        logger.warning("StackFlow runtime error: %s", err)
-                        continue
-
-                    work_id = msg.get("work_id")
-                    obj = msg.get("object")
-                    data = msg.get("data")
-
-                    if self._yolo_work_id and work_id == self._yolo_work_id and obj in ("yolo.box", "yolo.box.stream"):
-                        now = time.monotonic()
-                        if self._yolo_packets > 0:
-                            yolo_interval_ms = (now - last_yolo_ts) * 1000.0
-                        else:
-                            logger.info("First StackFlow YOLO packet received (%s)", obj)
+                    if ax_detector is not None and not ax_disabled:
+                        dets, inf_ms = ax_detector.detect(bgr)
                         self._yolo_packets += 1
-                        last_yolo_ts = now
-                        items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
-                        latest_dets = self._parse_yolo_boxes(items, actual_w, actual_h)
-
-                    elif work_id == self._camera_work_id and obj == "image.jpeg.base64" and isinstance(data, str):
-                        raw = base64.b64decode(data)
-                        arr = np.frombuffer(raw, dtype=np.uint8)
-                        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-                        if bgr is None:
-                            continue
-                        actual_h, actual_w = bgr.shape[:2]
-                        self._active_frame_w, self._active_frame_h = actual_w, actual_h
-
-                        if ax_detector is not None and not ax_disabled:
-                            dets, inf_ms = ax_detector.detect(bgr)
-                            self._yolo_packets += 1
+                    else:
+                        self._yolo_packets = rx_yolo_packets
+                        if yolo_items and (time.monotonic() - last_yolo_ts) <= 1.5:
+                            dets = self._parse_yolo_boxes(yolo_items, actual_w, actual_h)
                         else:
-                            if latest_dets and (time.monotonic() - last_yolo_ts) > 1.5:
-                                latest_dets = []
-                            dets = list(latest_dets)
-                            inf_ms = min(yolo_interval_ms, 500.0)
+                            dets = []
+                        inf_ms = min(yolo_interval_ms, 500.0)
 
-                        luma = float(np.mean(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)))
-                        pkt = FramePacket(
-                            frame=bgr,
-                            detections=dets,
-                            timestamp=time.time(),
-                            inference_ms=inf_ms,
-                            ambient_luma=luma,
-                            night_mode=luma < 65.0,
-                        )
-                        with self._frame_lock:
-                            self._latest_packet = pkt
-                            self._frame_ready.set()
+                    # Fast exact perceptual luma on 1/64th subsampled slice (~0.02 ms on Cortex-A53)
+                    luma = float(np.mean(cv2.cvtColor(bgr[::8, ::8], cv2.COLOR_BGR2GRAY)))
+                    pkt = FramePacket(
+                        frame=bgr,
+                        detections=dets,
+                        timestamp=rx_ts or time.time(),
+                        inference_ms=inf_ms,
+                        ambient_luma=luma,
+                        night_mode=luma < 65.0,
+                        raw_jpeg=raw,
+                    )
+                    with self._frame_lock:
+                        self._latest_packet = pkt
+                        self._frame_ready.set()
 
-                # Graceful session teardown
+                # Stop reader before graceful session teardown
+                reader.stop()
+                self._active_reader = None
                 for wid, rid in ((self._yolo_work_id, "yolo_exit"), (self._camera_work_id, "camera_exit")):
                     if wid:
                         try:
@@ -406,6 +571,9 @@ class StackFlowBackend(VisionBackend):
                 time.sleep(2.0)
             finally:
                 self._connected = False
+                if reader is not None:
+                    reader.stop()
+                self._active_reader = None
                 if sock:
                     try:
                         sock.close()

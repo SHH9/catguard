@@ -139,6 +139,8 @@ class CatGuardEngine:
 
         # Telemetry state
         self._telemetry_lock = threading.Lock()
+        self._telemetry_cond = threading.Condition(self._telemetry_lock)
+        self._telemetry_seq = 0
         self._fps_times: deque[float] = deque(maxlen=30)
         self._active_event_id: int | None = None
         self._active_zone_id: str | None = None
@@ -219,6 +221,10 @@ class CatGuardEngine:
 
     def stop(self) -> None:
         self._stop_event.set()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
+        with self._telemetry_cond:
+            self._telemetry_cond.notify_all()
         self.recorder.force_finalize()
         self.audio.stop()
         self.webhook.stop()
@@ -228,11 +234,13 @@ class CatGuardEngine:
         self.backend.stop()
 
     def _on_audio_played(self, profile: str, volume: float) -> None:
-        with self._telemetry_lock:
+        with self._telemetry_cond:
             self._last_hiss_seq += 1
             self._last_hiss_profile = profile
             self._last_hiss_volume = volume
             self._last_hiss_ts = time.time()
+            self._telemetry_seq += 1
+            self._telemetry_cond.notify_all()
         self.backend.notify_hiss()
 
     def _on_clip_saved(self, event_id: int, clip_filename: str | None, thumb_filename: str | None) -> None:
@@ -241,8 +249,10 @@ class CatGuardEngine:
         removed = self.db.prune_old_clips(settings.max_clips_retained)
         for old_clip, old_thumb in removed:
             self.recorder.delete_files(old_clip, old_thumb)
-        with self._telemetry_lock:
+        with self._telemetry_cond:
             self._last_event_update_seq += 1
+            self._telemetry_seq += 1
+            self._telemetry_cond.notify_all()
 
     def trigger_test_hiss(self, profile: str | None = None) -> dict[str, Any]:
         settings = self.config_store.get_settings()
@@ -275,14 +285,24 @@ class CatGuardEngine:
                 self._frame_cond.wait(timeout=timeout)
             return self._latest_jpeg, self._frame_seq
 
+    def _snapshot_telemetry_locked(self) -> dict[str, Any]:
+        snap = dict(self._telemetry)
+        snap["hiss_seq"] = self._last_hiss_seq
+        snap["hiss_profile"] = self._last_hiss_profile
+        snap["hiss_volume"] = self._last_hiss_volume
+        snap["event_seq"] = self._last_event_update_seq
+        return snap
+
     def get_telemetry(self) -> dict[str, Any]:
-        with self._telemetry_lock:
-            snap = dict(self._telemetry)
-            snap["hiss_seq"] = self._last_hiss_seq
-            snap["hiss_profile"] = self._last_hiss_profile
-            snap["hiss_volume"] = self._last_hiss_volume
-            snap["event_seq"] = self._last_event_update_seq
-            return snap
+        with self._telemetry_cond:
+            return self._snapshot_telemetry_locked()
+
+    def wait_telemetry(self, last_seq: int = -1, timeout: float = 0.25) -> tuple[dict[str, Any], int]:
+        """Block until a newer telemetry snapshot is available or `timeout` expires."""
+        with self._telemetry_cond:
+            if self._telemetry_seq == last_seq:
+                self._telemetry_cond.wait(timeout=timeout)
+            return self._snapshot_telemetry_locked(), self._telemetry_seq
 
     def get_status(self) -> dict[str, Any]:
         settings = self.config_store.get_settings()
@@ -325,9 +345,11 @@ class CatGuardEngine:
             zones = cfg.zones
 
             frame = pkt.frame
+            frame_modified = False
             # Apply gentle software low-light boost in webcam mode when dark
             if settings.low_light_boost and pkt.night_mode and self.backend.name == "webcam":
                 frame = _apply_low_light_boost(frame)
+                frame_modified = True
 
             max_person_height: float | None = None
             if settings.target_classes == "cat":
@@ -354,18 +376,71 @@ class CatGuardEngine:
 
             outcome = self.controller.step(matches, settings, now_mono=now_mono, now_wall=pkt.timestamp)
 
+            if outcome.trigger_hiss:
+                self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
+
             matched_dets = {id(det) for det, _ in matches}
             matched_indices = {i for i, d in enumerate(visible_detections) if id(d) in matched_dets}
 
-            # Prepare annotated frame for MP4 clip recording (live UI draws crisp vector overlays in Canvas)
-            clip_frame = annotate_clip_frame(
-                frame,
-                zones=zones,
-                detections=visible_detections,
-                matched_ids=matched_indices,
-                state=outcome.state,
-                night_mode=pkt.night_mode,
+            # Publish clean camera JPEG immediately (reuse hardware JPEG from llm-camera when unmodified)
+            jpeg_bytes: bytes | None = None
+            if pkt.raw_jpeg is not None and not frame_modified:
+                jpeg_bytes = pkt.raw_jpeg
+            else:
+                ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                if ok:
+                    jpeg_bytes = jpg.tobytes()
+
+            if jpeg_bytes is not None:
+                with self._frame_cond:
+                    self._latest_jpeg = jpeg_bytes
+                    self._frame_seq += 1
+                    self._frame_cond.notify_all()
+
+            # Push live telemetry in lockstep with the published JPEG frame (0 ms polling lag)
+            det_dicts = []
+            for idx, d in enumerate(visible_detections):
+                item = d.to_dict()
+                item["triggered"] = idx in matched_indices
+                det_dicts.append(item)
+
+            is_recording_now = self.recorder.is_recording or (
+                outcome.event_started and outcome.active_zone is not None and settings.record_clips
             )
+            with self._telemetry_cond:
+                self._telemetry = {
+                    "state": outcome.state.value,
+                    "armed": settings.armed,
+                    "fps": round(fps, 1),
+                    "inference_ms": round(pkt.inference_ms, 1),
+                    "ambient_luma": round(pkt.ambient_luma, 1),
+                    "night_mode": pkt.night_mode,
+                    "recording": is_recording_now,
+                    "active_zone": outcome.active_zone.name if outcome.active_zone else None,
+                    "detections": det_dicts,
+                    "hiss_seq": self._last_hiss_seq,
+                    "hiss_profile": self._last_hiss_profile,
+                    "hiss_volume": self._last_hiss_volume,
+                    "event_seq": self._last_event_update_seq,
+                    "backend": self.backend.name,
+                }
+                self._telemetry_seq += 1
+                self._telemetry_cond.notify_all()
+
+            # Only render annotated clip frames when recording/pre-roll actually needs this frame
+            need_clip_frame = (settings.record_clips or self.recorder.is_recording) and (
+                outcome.event_started or self.recorder.should_accept_frame(now_mono)
+            )
+            clip_frame: np.ndarray | None = None
+            if need_clip_frame:
+                clip_frame = annotate_clip_frame(
+                    frame,
+                    zones=zones,
+                    detections=visible_detections,
+                    matched_ids=matched_indices,
+                    state=outcome.state,
+                    night_mode=pkt.night_mode,
+                )
 
             if outcome.event_started and outcome.active_zone is not None:
                 self._active_zone_id = outcome.active_zone.id
@@ -377,13 +452,15 @@ class CatGuardEngine:
                     max_confidence=outcome.max_confidence,
                     night_mode=pkt.night_mode,
                 )
-                with self._telemetry_lock:
+                with self._telemetry_cond:
                     self._last_event_update_seq += 1
+                    self._telemetry_seq += 1
+                    self._telemetry_cond.notify_all()
                 if settings.record_clips:
                     self.recorder.start_clip(
                         event_id=self._active_event_id,
                         max_clip_s=settings.max_clip_s,
-                        thumb_frame=clip_frame,
+                        thumb_frame=clip_frame if clip_frame is not None else frame,
                     )
                 if settings.webhook_enabled and settings.webhook_url.strip():
                     self.webhook.send_async(
@@ -399,9 +476,6 @@ class CatGuardEngine:
                         },
                         bearer_token=settings.webhook_bearer_token,
                     )
-
-            if outcome.trigger_hiss:
-                self.audio.play(profile=settings.hiss_profile, volume=settings.hiss_volume)
 
             if outcome.event_ended and self._active_event_id is not None:
                 ended_event_id = self._active_event_id
@@ -433,41 +507,15 @@ class CatGuardEngine:
                 self._active_event_id = None
                 self._active_zone_id = None
                 self._active_zone_name = None
-                with self._telemetry_lock:
+                with self._telemetry_cond:
                     self._last_event_update_seq += 1
+                    self._telemetry_seq += 1
+                    self._telemetry_cond.notify_all()
 
-            # Always feed pre-roll / active clip recorder
-            self.recorder.push_frame(clip_frame, pre_roll_s=settings.pre_roll_s, ts=now_mono)
-
-            # Encode raw camera frame (clean, no baked boxes — web Canvas renders vector overlays at native DPR!)
-            ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-            if ok:
-                with self._frame_cond:
-                    self._latest_jpeg = jpg.tobytes()
-                    self._frame_seq += 1
-                    self._frame_cond.notify_all()
-
-            # Update live telemetry snapshot
-            det_dicts = []
-            for idx, d in enumerate(visible_detections):
-                item = d.to_dict()
-                item["triggered"] = idx in matched_indices
-                det_dicts.append(item)
-
-            with self._telemetry_lock:
-                self._telemetry = {
-                    "state": outcome.state.value,
-                    "armed": settings.armed,
-                    "fps": round(fps, 1),
-                    "inference_ms": round(pkt.inference_ms, 1),
-                    "ambient_luma": round(pkt.ambient_luma, 1),
-                    "night_mode": pkt.night_mode,
-                    "recording": self.recorder.is_recording,
-                    "active_zone": outcome.active_zone.name if outcome.active_zone else None,
-                    "detections": det_dicts,
-                    "hiss_seq": self._last_hiss_seq,
-                    "hiss_profile": self._last_hiss_profile,
-                    "hiss_volume": self._last_hiss_volume,
-                    "event_seq": self._last_event_update_seq,
-                    "backend": self.backend.name,
-                }
+            if clip_frame is not None:
+                self.recorder.push_frame(
+                    clip_frame,
+                    pre_roll_s=settings.pre_roll_s,
+                    ts=now_mono,
+                    copy_frame=False,
+                )
