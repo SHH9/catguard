@@ -524,3 +524,20 @@ def test_ultrasonic_profiles_stay_above_20khz(tmp_path: Path) -> None:
         assert ultra_energy / total_energy > 0.999
 
 
+def test_filter_living_detections() -> None:
+    from catguard.geometry import Detection, filter_living_detections
+
+    dets = [
+        Detection("cat", 0.91, 0.1, 0.1, 0.3, 0.3),
+        Detection("person", 0.88, 0.4, 0.1, 0.7, 0.8),
+        Detection("dog", 0.62, 0.2, 0.2, 0.4, 0.4),
+        Detection("bottle", 0.85, 0.5, 0.5, 0.6, 0.7),
+        Detection("sink", 0.79, 0.1, 0.5, 0.4, 0.9),
+        Detection("chair", 0.74, 0.6, 0.4, 0.9, 0.9),
+        Detection("teddy bear", 0.65, 0.2, 0.3, 0.4, 0.5),
+    ]
+    kept = [d.label for d in filter_living_detections(dets)]
+    assert kept == ["cat", "person", "dog"]
+
+
+

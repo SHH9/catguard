@@ -19,7 +19,7 @@ from .backends.stackflow import probe_stackflow
 from .config import ConfigStore, Zone
 from .database import EventDatabase
 from .deterrent import DeterrentController, DeterrentState
-from .geometry import ANIMAL_LABELS, Detection, evaluate_zones
+from .geometry import ANIMAL_LABELS, Detection, evaluate_zones, filter_living_detections
 from .recorder import ClipRecorder
 from .webhook import WebhookNotifier
 
@@ -340,8 +340,10 @@ class CatGuardEngine:
             else:
                 target_labels = ANIMAL_LABELS + ("person",)
 
+            visible_detections = filter_living_detections(pkt.detections)
+
             matches = evaluate_zones(
-                pkt.detections,
+                visible_detections,
                 zones,
                 confidence_threshold=settings.confidence_threshold,
                 trigger_mode=settings.trigger_mode,
@@ -353,13 +355,13 @@ class CatGuardEngine:
             outcome = self.controller.step(matches, settings, now_mono=now_mono, now_wall=pkt.timestamp)
 
             matched_dets = {id(det) for det, _ in matches}
-            matched_indices = {i for i, d in enumerate(pkt.detections) if id(d) in matched_dets}
+            matched_indices = {i for i, d in enumerate(visible_detections) if id(d) in matched_dets}
 
             # Prepare annotated frame for MP4 clip recording (live UI draws crisp vector overlays in Canvas)
             clip_frame = annotate_clip_frame(
                 frame,
                 zones=zones,
-                detections=pkt.detections,
+                detections=visible_detections,
                 matched_ids=matched_indices,
                 state=outcome.state,
                 night_mode=pkt.night_mode,
@@ -447,7 +449,7 @@ class CatGuardEngine:
 
             # Update live telemetry snapshot
             det_dicts = []
-            for idx, d in enumerate(pkt.detections):
+            for idx, d in enumerate(visible_detections):
                 item = d.to_dict()
                 item["triggered"] = idx in matched_indices
                 det_dicts.append(item)

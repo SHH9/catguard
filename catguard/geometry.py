@@ -106,6 +106,27 @@ def detection_in_zone(
 
 ANIMAL_LABELS: tuple[str, ...] = ("cat", "dog", "bear", "bird", "sheep")
 
+# People and all COCO animal classes displayed on the live YOLO overlay & recorded clips
+# (filters out inanimate objects like mugs, bowls, appliances, furniture, etc.)
+LIVING_DISPLAY_LABELS: frozenset[str] = frozenset({
+    "person",
+    "bird",
+    "cat",
+    "dog",
+    "horse",
+    "sheep",
+    "cow",
+    "elephant",
+    "bear",
+    "zebra",
+    "giraffe",
+})
+
+
+def filter_living_detections(detections: list[Detection]) -> list[Detection]:
+    """Keep only people and animals (exclude inanimate COCO objects)."""
+    return [d for d in detections if d.label.lower() in LIVING_DISPLAY_LABELS]
+
 
 def evaluate_zones(
     detections: list[Detection],
