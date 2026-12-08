@@ -808,6 +808,8 @@
     $("val-confirm").textContent = String(settings.confirm_frames);
     $("set-trigger-mode").value = settings.trigger_mode;
     $("set-target-classes").value = settings.target_classes || "cat";
+    $("set-camera-orientation").value = settings.camera_orientation || "none";
+    $("btn-flip-180").classList.toggle("is-active", settings.camera_orientation === "180");
     $("set-low-light").checked = Boolean(settings.low_light_boost);
 
     $("set-hiss-profile").value = settings.hiss_profile;
@@ -917,6 +919,18 @@
       $("btn-edit-vertices").classList.toggle("is-active", state.editVertices);
       showToast(state.editVertices ? "Drag any polygon corner to adjust" : "Finished editing vertices");
     });
+    $("btn-flip-180").addEventListener("click", async () => {
+      const current = state.settings?.camera_orientation || $("set-camera-orientation").value || "none";
+      const next = current === "180" ? "none" : "180";
+      const updated = await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ camera_orientation: next }),
+      });
+      state.settings = updated;
+      $("set-camera-orientation").value = updated.camera_orientation;
+      $("btn-flip-180").classList.toggle("is-active", updated.camera_orientation === "180");
+      showToast(next === "180" ? "Camera rotated 180°" : "Camera restored to 0°");
+    });
 
     // Reports controls
     $("report-days").addEventListener("change", loadReportsAndClips);
@@ -960,6 +974,7 @@
         confirm_frames: Number($("set-confirm").value),
         trigger_mode: $("set-trigger-mode").value,
         target_classes: $("set-target-classes").value,
+        camera_orientation: $("set-camera-orientation").value,
         low_light_boost: $("set-low-light").checked,
         hiss_profile: $("set-hiss-profile").value,
         hiss_volume: Number($("set-volume").value),

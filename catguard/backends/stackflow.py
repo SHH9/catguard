@@ -24,7 +24,7 @@ import numpy as np
 
 from ..geometry import Detection
 from .axengine_yolo import AxEngineYoloDetector
-from .base import FramePacket, VisionBackend
+from .base import FramePacket, VisionBackend, transform_detections, transform_frame
 
 logger = logging.getLogger(__name__)
 
@@ -528,6 +528,10 @@ class StackFlowBackend(VisionBackend):
                     actual_h, actual_w = bgr.shape[:2]
                     self._active_frame_w, self._active_frame_h = actual_w, actual_h
 
+                    orient = self.get_orientation()
+                    if orient != "none":
+                        bgr = transform_frame(bgr, orient)
+
                     if ax_detector is not None and not ax_disabled:
                         dets, inf_ms = ax_detector.detect(bgr)
                         self._yolo_packets += 1
@@ -535,6 +539,8 @@ class StackFlowBackend(VisionBackend):
                         self._yolo_packets = rx_yolo_packets
                         if yolo_items and (time.monotonic() - last_yolo_ts) <= 1.5:
                             dets = self._parse_yolo_boxes(yolo_items, actual_w, actual_h)
+                            if orient != "none":
+                                dets = transform_detections(dets, orient)
                         else:
                             dets = []
                         inf_ms = min(yolo_interval_ms, 500.0)
@@ -548,7 +554,7 @@ class StackFlowBackend(VisionBackend):
                         inference_ms=inf_ms,
                         ambient_luma=luma,
                         night_mode=luma < 65.0,
-                        raw_jpeg=raw,
+                        raw_jpeg=raw if orient == "none" else None,
                     )
                     with self._frame_lock:
                         self._latest_packet = pkt

@@ -629,18 +629,21 @@ module part_stand() {
 module part_body_complete() {
     part_body();
 
-    // 2x Compliant zero-screw snap clips right beside the SC850SL PCB (X = +/-14.4 mm)
+    // 2x Compliant zero-screw snap clips right beside the SC850SL PCB (X = +/-14.2 mm)
+    // Uses a 45-deg support-free self-wedging barb (1.6 mm positive overlap on each side)
+    // so PETG prints cleanly with zero overhang curl and grips 1.2–2.0 mm PCBs firmly!
     for (sx = [-1, 1]) {
-        translate([sx * (CAM_PCB_W/2 + 0.5), WALL_F - 0.1, CAM_Z_CTR]) {
-            translate([sx * 0.7, (CAM_HOLDER_Y + CAM_PCB_T + 2.8)/2, 0])
-                cube([1.4, CAM_HOLDER_Y + CAM_PCB_T + 2.8, 7.0], center=true);
-            translate([0, CAM_HOLDER_Y + CAM_PCB_T + 0.3, -3.5])
-                linear_extrude(height=7.0)
+        clip_h = CAM_HOLDER_Y + CAM_PCB_T + 4.8;
+        translate([sx * (CAM_PCB_W/2 + 0.2), WALL_F - 0.4, CAM_Z_CTR]) {
+            translate([sx * 0.8, clip_h/2, 0])
+                cube([1.6, clip_h, 7.6], center=true);
+            translate([0, CAM_HOLDER_Y + CAM_PCB_T + 0.3, -3.8])
+                linear_extrude(height=7.6)
                 polygon([
-                    [sx * 0.1,  0.0],
-                    [-sx * 1.1, 0.2],
-                    [-sx * 1.1, 1.1],
-                    [sx * 0.1,  2.3]
+                    [sx * 0.2,  0.0],
+                    [-sx * 1.8, 1.8],
+                    [-sx * 1.8, 2.7],
+                    [sx * 0.2,  4.5]
                 ]);
         }
     }

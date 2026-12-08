@@ -71,6 +71,7 @@ class RuntimeSettings(BaseModel):
 
     # Night vision / image processing
     low_light_boost: bool = True
+    camera_orientation: Literal["none", "180", "hflip", "vflip"] = "none"
 
     # Clip recording
     record_clips: bool = True

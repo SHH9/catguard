@@ -58,6 +58,7 @@
               <button id="btn-draw-deter" class="btn btn-primary btn-sm">+ Draw Deter Zone</button>
               <button id="btn-draw-exclude" class="btn btn-subtle btn-sm">+ Exclusion Mask</button>
               <button id="btn-edit-vertices" class="btn btn-subtle btn-sm">Edit Vertices</button>
+              <button id="btn-flip-180" class="btn btn-subtle btn-sm" title="Rotate camera feed 180°">Flip 180°</button>
               <button id="btn-finish-draw" class="btn btn-primary btn-sm" hidden>Finish Polygon</button>
               <button id="btn-cancel-draw" class="btn btn-subtle btn-sm" hidden>Cancel</button>
             </div>
@@ -209,6 +210,16 @@
                 <option value="cat_and_person">All Cats, Animals &amp; People (any size · overnight / self-test)</option>
               </select>
               <span class="field-hint">Backlit black or fluffy cats are often called "dog", "bear", or small "person" by YOLO11n.</span>
+            </div>
+            <div class="field-row">
+              <label for="set-camera-orientation">Camera Orientation</label>
+              <select id="set-camera-orientation" class="select-input">
+                <option value="none">Normal (0°)</option>
+                <option value="180">Rotate 180° (Upside-Down Mount)</option>
+                <option value="hflip">Mirror Horizontal</option>
+                <option value="vflip">Flip Vertical</option>
+              </select>
+              <span class="field-hint">Applies before YOLO inference so both the live feed and cat detector see upright images.</span>
             </div>
             <div class="field-row checkbox-row">
               <label><input id="set-low-light" type="checkbox" /> Software Low-Light Boost (CLAHE for USB/webcam night scenes)</label>

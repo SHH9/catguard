@@ -57,7 +57,7 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 
 1. **Snap in the SC850SL camera (upper front):**
    - Connect the 200 mm FPC ribbon (`SENSOR Facing Up`) to the back of the SC850SL so the ribbon exits downward.
-   - Match the small white **human-figure icon** (upright) to the embossed `▲` triangle inside the top of the camera bay, slide the M16 lens straight through the front bezel onto the 4 locating pins, and press gently until the two side clips click behind the PCB.
+   - Slide the M16 lens straight through the front bezel onto the 4 locating pins and press gently until the two side clips click behind the PCB. *(If the live feed appears upside down, tap **Flip 180°** on the Live toolbar or pick **Rotate 180°** in Settings & Hardware — it rotates before YOLO inference so detection stays upright too!)*
 2. **Slide in the Honkyob H002 speaker (lower front):**
    - Drop the pill speaker into the front lower cradle (perforated grille facing out the front window) and route its USB cord out the left port bay.
 3. **Seat the LLM630 Compute Kit (lower rear):**

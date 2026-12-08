@@ -129,6 +129,7 @@ class CatGuardEngine:
             stackflow_axmodel=stackflow_axmodel,
             webcam_model=webcam_model,
         )
+        self.backend.set_orientation_getter(lambda: self.config_store.get_settings().camera_orientation)
 
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None

@@ -37,6 +37,7 @@ class SettingsPatch(BaseModel):
     quiet_start: str | None = None
     quiet_end: str | None = None
     low_light_boost: bool | None = None
+    camera_orientation: str | None = None
     record_clips: bool | None = None
     pre_roll_s: float | None = Field(default=None, ge=0.5, le=10.0)
     post_roll_s: float | None = Field(default=None, ge=0.5, le=10.0)

@@ -638,4 +638,31 @@ def test_engine_raw_jpeg_passthrough_and_wait_telemetry(tmp_path: Path) -> None:
         engine.stop()
 
 
+def test_camera_orientation_transforms_and_api(tmp_path: Path) -> None:
+    from catguard.backends.base import transform_detections, transform_frame
+
+    img = np.zeros((4, 6, 3), dtype=np.uint8)
+    img[0, 0] = (10, 20, 30)  # top-left sentinel pixel
+
+    r180 = transform_frame(img, "180")
+    assert tuple(r180[3, 5]) == (10, 20, 30)
+    rh = transform_frame(img, "hflip")
+    assert tuple(rh[0, 5]) == (10, 20, 30)
+    rv = transform_frame(img, "vflip")
+    assert tuple(rv[3, 0]) == (10, 20, 30)
+
+    det = Detection("cat", 0.9, 0.1, 0.2, 0.3, 0.5)
+    d180 = transform_detections([det], "180")[0]
+    assert abs(d180.x1 - 0.7) < 1e-6 and abs(d180.y1 - 0.5) < 1e-6
+    assert abs(d180.x2 - 0.9) < 1e-6 and abs(d180.y2 - 0.8) < 1e-6
+
+    engine = CatGuardEngine(data_dir=tmp_path / "data", mode="demo")
+    app = create_app(engine, manage_lifecycle=False)
+    with TestClient(app) as client:
+        resp = client.patch("/api/settings", json={"camera_orientation": "180"})
+        assert resp.status_code == 200
+        assert resp.json()["camera_orientation"] == "180"
+        assert engine.backend.get_orientation() == "180"
+
+
 

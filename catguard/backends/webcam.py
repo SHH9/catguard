@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from ..geometry import Detection
-from .base import FramePacket, VisionBackend
+from .base import FramePacket, VisionBackend, transform_frame
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,10 @@ class WebcamBackend(VisionBackend):
 
         if frame.shape[1] != self.width or frame.shape[0] != self.height:
             frame = cv2.resize(frame, (self.width, self.height))
+
+        orient = self.get_orientation()
+        if orient != "none":
+            frame = transform_frame(frame, orient)
 
         h, w = frame.shape[:2]
         luma = float(np.mean(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
