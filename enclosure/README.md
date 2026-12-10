@@ -61,7 +61,7 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 2. **Slide in the Honkyob H002 speaker (lower front):**
    - Drop the pill speaker into the front lower cradle (perforated grille facing out the front window) and route its USB cord out the left port bay.
 3. **Seat the LLM630 Compute Kit (lower rear):**
-   - Feed the brass **SMA antenna stem** out the right-side bay first, then lower the LLM630 onto the rear rails & locating nubs (both USB-C ports on the **left**, RJ45 + SMA on the **right**, `CAM` FPC slot at the **back**).
+   - Feed the brass **SMA antenna stem** out the right-side bay first, tuck the **front edge** of the LLM630 PCB gently under the two built-in **front hold-down lips**, and lower the rear edge onto the rails & locating nubs (both USB-C ports on the **left**, RJ45 + SMA on the **right**, `CAM` FPC slot at the **back**).
    - Plug the free end of the 200 mm FPC cable (`BOARD Facing Out`) into the `CAM` 30-pin slot — the ribbon curls smoothly completely inside the spacious upper-rear chamber!
 4. **Slide the back cover shut:**
    - Slide `02_back_cover.stl` straight down the rear dovetail channels until it clicks flush at the top.

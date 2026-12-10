@@ -54,7 +54,7 @@ CORNER_R  = 5.0;   // Sleek outer rounding
 // ============================================================================
 // Honkyob H002 USB Mini Speaker (79.8 x 45.2 x 30.5 mm)
 SPK_W        = 80.8;  // Width  (79.8 + 1.0 tol)
-SPK_H        = 46.0;  // Height (45.2 + 0.8 tol)
+SPK_H        = 46.6;  // Height (45.2 + 1.4 tol — smooth slide-in fit)
 SPK_D        = 31.4;  // Depth  (30.5 + 0.9 tol)
 SPK_BEZEL_W  = 72.0;  // Open acoustic window width
 SPK_Z0       = 10.5;  // Speaker bottom Z (leaves clean front chin for CATGUARD badge!)
@@ -474,14 +474,37 @@ module part_body() {
         translate([rx - 2.6, 62.5, WALL_TB - 0.1])
             cube([5.2, 5.5, PCB_Z0 - WALL_TB + 0.1]);
     }
-    // 4x Tiny Ø1.75 mm PCB locating nubs at exact K143 mounting holes (keeps board aligned!)
-    for (hx = [PCB_HOLE_X1, PCB_HOLE_X2], hy = [PCB_Y_CTR - PCB_HOLE_DY, PCB_Y_CTR + PCB_HOLE_DY]) {
-        translate([hx, hy, PCB_Z0 - 0.1])
-            cylinder(d1=1.8, d2=1.4, h=1.8);
+    // 4x Tiny Ø1.75 mm PCB locating nubs at exact K143 mounting holes (front shorter for easy tuck-under!)
+    for (hx = [PCB_HOLE_X1, PCB_HOLE_X2]) {
+        translate([hx, PCB_Y_CTR - PCB_HOLE_DY, PCB_Z0 - 0.1])
+            cylinder(d1=1.8, d2=1.4, h=1.4);
+        translate([hx, PCB_Y_CTR + PCB_HOLE_DY, PCB_Z0 - 0.1])
+            cylinder(d1=1.8, d2=1.4, h=2.0);
     }
     // Front PCB stop lip at Y = 36.2 mm (prevents LLM630 sliding forward into speaker bay)
     translate([-39.0, 35.4, WALL_TB - 0.1])
         cube([78.0, 1.6, PCB_Z0 + 3.0 - WALL_TB]);
+    // 2x Built-in front tuck-under hold-down lips (grow straight along +Y = ZERO supports!)
+    // Captures the front edge of the LLM630 PCB (Y=37.4..39.8) so downward USB-C cable weight
+    // cannot lever or pop the board off the pegs — even with the back cover open!
+    // Left lip (X=-35..-25) clears front-left peg (-38), USB-UART (Y=41.9) & heatsink (Y=41.9).
+    // Right lip (X=+4..+11) clears heatsink (X<=-2), front-right peg (+14) & SMA (X>=+29).
+    for (lip = [[-35.0, 10.0], [4.0, 7.0]]) {
+        // 45-deg support-free gusset from floor (Y=26.3, Z=2.8) up to (Y=37.0, Z=13.5):
+        // stays strictly below speaker (Z<=10.5) for Y<=34.0 and behind speaker for Y>=34.0!
+        translate([lip[0], 0, 0])
+            rotate([90, 0, 90])
+            linear_extrude(height=lip[1])
+            polygon([
+                [26.3, WALL_TB - 0.1],
+                [37.0, WALL_TB - 0.1],
+                [37.0, PCB_Z0 + PCB_T + 2.8],
+                [34.1, SPK_Z0 - 0.1]
+            ]);
+        // Horizontal tuck-under shelf (2.4 mm over front PCB edge, 0.35 mm above 1.6 mm PCB)
+        translate([lip[0], 36.8, PCB_Z0 + PCB_T + 0.35])
+            cube([lip[1], 3.0, 2.45]);
+    }
 
     // 5. Twin side click-detent bumps embedded in left/right dovetail walls to latch `02_back_cover.stl`
     for (sx = [-1, 1]) {
@@ -508,10 +531,12 @@ module part_back_cover() {
             translate([0, cov_h/2, 0])
                 rbox(cov_w, cov_h, BACK_T - 0.2, r=1.2);
 
-            // Short, rigid internal hold-down tabs that gently lock the LLM630 PCB down!
-            for (lx = [-36.0, 14.0]) {
-                translate([lx - 2.5, (PCB_Z0 + PCB_T) - WALL_TB + 0.1, BACK_T - 0.3])
-                    cube([5.0, 3.0, 4.2]);
+            // Deep, rigid internal hold-down fingers that lock the rear edge of the LLM630 PCB
+            // flat onto its rails (left finger sits at X=-40.3..-34.8 clearing the speaker cord
+            // notch at X=-34.5..-25.5; right finger sits at X=+10.5..+17.5 clearing CAM & RJ45!).
+            for (tab = [[-40.3, 5.5], [10.5, 7.0]]) {
+                translate([tab[0], (PCB_Z0 + PCB_T) - WALL_TB + 0.2, BACK_T - 0.3])
+                    cube([tab[1], 3.4, 6.8]);
             }
         }
 
@@ -649,10 +674,12 @@ module part_body_complete() {
         }
     }
 
-    // 2x Compliant zero-screw snap tabs behind the Honkyob H002 speaker (anchored in side walls!)
+    // 2x Smooth rounded retaining ribs behind the Honkyob H002 speaker (anchored in side walls!)
+    // Projects 1.3 mm per side (80.0 mm throat vs 79.8 mm speaker) so the pill pops in smoothly
+    // with one gentle thumb press and still sits completely rattle-free!
     for (sx = [-1, 1]) {
-        translate([sx * (CAV_X/2 - 1.0), SPK_Y_BACK + 1.1, SPK_Z0 + SPK_H/2])
-            cube([3.2, 2.0, SPK_H - 16.0], center=true);
+        translate([sx * (CAV_X/2 + 0.3), SPK_Y_BACK + 1.0, SPK_Z0 + SPK_H/2])
+            cylinder(d=3.2, h=SPK_H - 18.0, center=true, $fn=24);
     }
 }
 
