@@ -16,7 +16,7 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 - **Easy USB-C + OTG cable access:** Extra-wide left port bay (`36 × 22 mm`, `14+ mm` clear behind the tilt arm across all tilt angles) fits both your **5 V USB-C power cord (`USB-UART`)** and **USB-C → USB-A OTG adapter (`USB-OTG`)** effortlessly, plus a dedicated bottom-left **rear cord exit notch** in the back cover routes the speaker wire straight to the stand's rear cord-wrap cleats.
 - **Zero exposed ribbon cables:** The 200 mm 30-pin FPC cable loops gently **100% inside** the spacious rear chamber between the LLM630 and SC850SL — zero bending/flexing when you tilt, zero cat-chewing hazard!
 - **Zero screws, zero bolts, zero nuts:**
-  - **SC850SL camera** drops onto 4× built-in locating pins + 2× compliant snap clips.
+  - **SC850SL camera** drops onto 4× built-in locating pins + 4× compliant corner-ear snap clips.
   - **Honkyob H002 speaker** slides into its front acoustic cradle behind 2× retaining tabs.
   - **LLM630 Compute Kit** sits on built-in horizontal rails + locating nubs, gently locked in by tabs on the back cover.
   - **Back cover** slides smoothly down in 45° dovetail channels with a side click-detent.
@@ -57,7 +57,7 @@ A sleek, **100% tool-free, zero-screw, support-free** FDM enclosure where **ever
 
 1. **Snap in the SC850SL camera (upper front):**
    - Connect the 200 mm FPC ribbon (`SENSOR Facing Up`) to the back of the SC850SL so the ribbon exits downward.
-   - Slide the M16 lens straight through the front bezel onto the 4 locating pins and press gently until the two side clips click behind the PCB. *(If the live feed appears upside down, tap **Flip 180°** on the Live toolbar or pick **Rotate 180°** in Settings & Hardware — it rotates before YOLO inference so detection stays upright too!)*
+   - Slide the M16 lens straight through the front bezel onto the 4 locating pins and press gently until all four corner clips click behind the gold mounting ears. *(If the live feed appears upside down, tap **Flip 180°** on the Live toolbar or pick **Rotate 180°** in Settings & Hardware — it rotates before YOLO inference so detection stays upright too!)*
 2. **Slide in the Honkyob H002 speaker (lower front):**
    - Drop the pill speaker into the front lower cradle (perforated grille facing out the front window) and route its USB cord out the left port bay.
 3. **Seat the LLM630 Compute Kit (lower rear):**

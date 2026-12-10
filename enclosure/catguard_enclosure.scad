@@ -440,10 +440,10 @@ module part_body() {
     for (sx = [-1, 1], sy = [-1, 1]) {
         difference() {
             union() {
-                // Standoff shoulder (stops PCB front at Y = WALL_F + 13.5 mm)
+                // Standoff shoulder (stops PCB front at Y = WALL_F + 13.5 mm; d=3.8 clears corner clips!)
                 translate([sx * CAM_HOLE_DX/2, WALL_F - 0.1, CAM_Z_CTR + sy * CAM_HOLE_DY/2])
                     rotate([-90, 0, 0])
-                        cylinder(d=4.4, h=CAM_HOLDER_Y + 0.1);
+                        cylinder(d=3.8, h=CAM_HOLDER_Y + 0.1);
                 // Ø1.8 mm locating peg slips cleanly through SC850SL's Ø2.0 mm corner hole!
                 translate([sx * CAM_HOLE_DX/2, WALL_F + CAM_HOLDER_Y - 0.1, CAM_Z_CTR + sy * CAM_HOLE_DY/2])
                     rotate([-90, 0, 0])
@@ -629,21 +629,22 @@ module part_stand() {
 module part_body_complete() {
     part_body();
 
-    // 2x Compliant zero-screw snap clips right beside the SC850SL PCB (X = +/-14.2 mm)
-    // Uses a 45-deg support-free self-wedging barb (1.6 mm positive overlap on each side)
-    // so PETG prints cleanly with zero overhang curl and grips 1.2–2.0 mm PCBs firmly!
-    for (sx = [-1, 1]) {
-        clip_h = CAM_HOLDER_Y + CAM_PCB_T + 4.8;
-        translate([sx * (CAM_PCB_W/2 + 0.2), WALL_F - 0.4, CAM_Z_CTR]) {
-            translate([sx * 0.8, clip_h/2, 0])
-                cube([1.6, clip_h, 7.6], center=true);
-            translate([0, CAM_HOLDER_Y + CAM_PCB_T + 0.3, -3.8])
-                linear_extrude(height=7.6)
+    // 4x Compliant zero-screw snap clips aligned directly to the SC850SL's 4 full-width
+    // 28.0 mm gold corner mounting ears (Z = CAM_Z_CTR +/- 8.0 mm, X = +/-14.25 mm).
+    // (The middle waist of the SC850SL PCB is notched inward to 23.6 mm around two M2
+    // hex screws, so clamping all 4 corner ears avoids both the notch and the screws!)
+    for (sx = [-1, 1], sy = [-1, 1]) {
+        clip_h = CAM_HOLDER_Y + CAM_PCB_T + 4.4;
+        translate([sx * (CAM_PCB_W/2 + 0.25), WALL_F - 0.4, CAM_Z_CTR + sy * CAM_HOLE_DY/2]) {
+            translate([sx * 0.7, clip_h/2, 0])
+                cube([1.4, clip_h, 5.0], center=true);
+            translate([0, CAM_HOLDER_Y + CAM_PCB_T + 0.35, -2.5])
+                linear_extrude(height=5.0)
                 polygon([
                     [sx * 0.2,  0.0],
-                    [-sx * 1.8, 1.8],
-                    [-sx * 1.8, 2.7],
-                    [sx * 0.2,  4.5]
+                    [-sx * 1.4, 1.4],
+                    [-sx * 1.4, 2.2],
+                    [sx * 0.2,  3.8]
                 ]);
         }
     }
