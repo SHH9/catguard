@@ -579,6 +579,18 @@
       }
     }
 
+    const tempEl = $("tel-temp");
+    if (tempEl) {
+      if (t.soc_temp_c != null) {
+        const tc = Number(t.soc_temp_c);
+        tempEl.textContent = `${Math.round(tc)}°C`;
+        tempEl.className = `mono ${tc >= 85 ? "wifi-weak" : tc >= 75 ? "wifi-fair" : "wifi-good"}`;
+      } else {
+        tempEl.textContent = "—";
+        tempEl.className = "mono";
+      }
+    }
+
     if (t.camera_orientation) {
       const flipped = t.camera_orientation === "180";
       const flipBtn = $("btn-flip-180");

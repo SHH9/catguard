@@ -699,4 +699,17 @@ def test_wifi_signal_parsing() -> None:
     assert rssi_to_quality(-50) == (100, "excellent")
 
 
+def test_thermal_guard_inference_pacing() -> None:
+    from catguard.backends.base import compute_inference_interval
+
+    # Cool & idle -> ~4.5 FPS pacing (cuts heat ~50%)
+    assert compute_inference_interval(65.0, active_detection=False) == 0.22
+    # Cool & active cat/person -> full speed
+    assert compute_inference_interval(65.0, active_detection=True) == 0.0
+    # Warm (>= 82 C) -> thermal guard throttle
+    assert compute_inference_interval(83.5, active_detection=True) == 0.40
+    # Hot (>= 90 C) -> emergency cooldown
+    assert compute_inference_interval(92.0, active_detection=True) == 0.80
+
+
 

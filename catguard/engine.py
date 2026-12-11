@@ -15,6 +15,7 @@ import numpy as np
 
 from .audio import HissAudioPlayer
 from .backends import DemoBackend, FramePacket, StackFlowBackend, VisionBackend, WebcamBackend
+from .backends.base import read_soc_temp_c
 from .backends.stackflow import probe_stackflow
 from .config import ConfigStore, Zone
 from .database import EventDatabase
@@ -153,6 +154,8 @@ class CatGuardEngine:
         self._last_hiss_volume = 0.85
         self._last_hiss_ts = 0.0
         self._last_event_update_seq = 0
+        self._last_temp_ts = 0.0
+        self._cached_soc_temp_c: float | None = read_soc_temp_c()
         init_settings = self.config_store.get_settings()
         self._telemetry: dict[str, Any] = {
             "state": DeterrentState.IDLE.value,
@@ -166,6 +169,7 @@ class CatGuardEngine:
             "detections": [],
             "camera_orientation": init_settings.camera_orientation,
             "wifi": self.wifi.get_snapshot(),
+            "soc_temp_c": self._cached_soc_temp_c,
             "hiss_seq": 0,
             "hiss_profile": "compressed_air",
             "hiss_volume": 0.85,
@@ -439,6 +443,9 @@ class CatGuardEngine:
                 outcome.event_started and outcome.active_zone is not None and settings.record_clips
             )
             wifi_snap = self.wifi.get_snapshot()
+            if now_mono - self._last_temp_ts >= 3.0:
+                self._cached_soc_temp_c = read_soc_temp_c()
+                self._last_temp_ts = now_mono
             with self._telemetry_cond:
                 self._telemetry = {
                     "state": outcome.state.value,
@@ -452,6 +459,7 @@ class CatGuardEngine:
                     "detections": det_dicts,
                     "camera_orientation": settings.camera_orientation,
                     "wifi": wifi_snap,
+                    "soc_temp_c": self._cached_soc_temp_c,
                     "hiss_seq": self._last_hiss_seq,
                     "hiss_profile": self._last_hiss_profile,
                     "hiss_volume": self._last_hiss_volume,

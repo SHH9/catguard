@@ -4,12 +4,48 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 import cv2
 import numpy as np
 
 from ..geometry import Detection
+
+_THERMAL_PATHS = (
+    Path("/sys/class/thermal/thermal_zone0/temp"),
+    Path("/sys/class/thermal/thermal_zone1/temp"),
+)
+
+
+def read_soc_temp_c() -> float | None:
+    """Read Linux SoC temperature in Celsius from sysfs thermal_zone, or None if unavailable."""
+    for p in _THERMAL_PATHS:
+        try:
+            raw = p.read_text(encoding="utf-8").strip()
+            val = float(raw)
+            temp_c = val / 1000.0 if val > 200.0 else val
+            if -20.0 <= temp_c <= 150.0:
+                return round(temp_c, 1)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def compute_inference_interval(soc_temp_c: float | None, *, active_detection: bool) -> float:
+    """Return minimum seconds between inference cycles to prevent AX630C thermal shutdown.
+
+    - >= 90 C: emergency cooldown (~1.25 FPS)
+    - >= 82 C: thermal guard throttle (~2.5 FPS)
+    - active living detection (< 82 C): full speed (0.0 s)
+    - idle monitoring (< 82 C): ~4.5 FPS (0.22 s), cutting passive NPU/CPU heat ~50%
+    """
+    if soc_temp_c is not None:
+        if soc_temp_c >= 90.0:
+            return 0.80
+        if soc_temp_c >= 82.0:
+            return 0.40
+    return 0.0 if active_detection else 0.22
 
 
 def transform_frame(frame: np.ndarray, orientation: str) -> np.ndarray:

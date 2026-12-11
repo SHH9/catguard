@@ -22,9 +22,16 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ..geometry import Detection
+from ..geometry import Detection, filter_living_detections
 from .axengine_yolo import AxEngineYoloDetector
-from .base import FramePacket, VisionBackend, transform_detections, transform_frame
+from .base import (
+    FramePacket,
+    VisionBackend,
+    compute_inference_interval,
+    read_soc_temp_c,
+    transform_detections,
+    transform_frame,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +283,8 @@ class StackFlowBackend(VisionBackend):
         self._yolo_work_id: str | None = None
         self._yolo_packets = 0
         self._dropped_frames = 0
+        self._soc_temp_c: float | None = None
+        self._thermal_throttled = False
 
     def start(self) -> None:
         self._stop_event.clear()
@@ -312,6 +321,8 @@ class StackFlowBackend(VisionBackend):
             "connected": self._connected,
             "yolo_packets": self._yolo_packets,
             "dropped_frames": self._dropped_frames,
+            "soc_temp_c": self._soc_temp_c,
+            "thermal_throttled": self._thermal_throttled,
             "axengine_error": self._axengine_error,
             "last_error": self._last_error,
         }
@@ -504,11 +515,36 @@ class StackFlowBackend(VisionBackend):
 
                 actual_w = cam_w
                 actual_h = cam_h
+                last_infer_ts = 0.0
+                last_living_ts = 0.0
+                last_temp_ts = 0.0
 
                 while not self._stop_event.is_set():
+                    now_mono = time.monotonic()
+                    if now_mono - last_temp_ts >= 3.0:
+                        self._soc_temp_c = read_soc_temp_c()
+                        last_temp_ts = now_mono
+                        if self._soc_temp_c is not None and self._soc_temp_c >= 82.0:
+                            if not self._thermal_throttled:
+                                logger.warning(
+                                    "AX630C SoC temp %.1f C >= 82 C — engaging thermal guard pacing",
+                                    self._soc_temp_c,
+                                )
+                            self._thermal_throttled = True
+                        else:
+                            self._thermal_throttled = False
+
+                    active_det = (now_mono - last_living_ts) < 4.0
+                    min_interval = compute_inference_interval(self._soc_temp_c, active_detection=active_det)
+                    wait_rem = min_interval - (now_mono - last_infer_ts)
+                    if wait_rem > 0.005:
+                        self._stop_event.wait(timeout=min(0.05, wait_rem))
+                        continue
+
                     item = reader.pop_latest_frame(timeout=0.5)
                     if item is None:
                         continue
+                    last_infer_ts = time.monotonic()
                     (
                         b64_data,
                         rx_ts,
@@ -544,6 +580,9 @@ class StackFlowBackend(VisionBackend):
                         else:
                             dets = []
                         inf_ms = min(yolo_interval_ms, 500.0)
+
+                    if filter_living_detections(dets):
+                        last_living_ts = time.monotonic()
 
                     # Fast exact perceptual luma on 1/64th subsampled slice (~0.02 ms on Cortex-A53)
                     luma = float(np.mean(cv2.cvtColor(bgr[::8, ::8], cv2.COLOR_BGR2GRAY)))
