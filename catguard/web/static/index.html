@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -52,6 +52,7 @@
               <span class="metric-inline"><span class="metric-k">FPS</span> <strong id="tel-fps" class="mono">0.0</strong></span>
               <span class="metric-inline"><span class="metric-k">AI</span> <strong id="tel-latency" class="mono">0 ms</strong></span>
               <span class="metric-inline"><span class="metric-k">Vision</span> <strong id="tel-vision" class="mono">DAY</strong></span>
+              <span class="metric-inline" id="tel-wifi-wrap" title="Device Wi-Fi signal strength"><span class="metric-k">Wi-Fi</span> <strong id="tel-wifi" class="mono">—</strong></span>
               <span class="metric-inline" id="tel-rec-wrap" hidden><span class="rec-dot"></span> <strong class="mono">REC</strong></span>
             </div>
             <div class="stage-tools">
@@ -383,6 +384,6 @@
 
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

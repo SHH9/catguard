@@ -369,6 +369,19 @@ body {
   letter-spacing: 0.04em;
 }
 
+.wifi-excellent,
+.wifi-good {
+  color: var(--emerald, #34d399);
+}
+
+.wifi-fair {
+  color: var(--amber, #f59e0b);
+}
+
+.wifi-weak {
+  color: var(--coral, #fb7185);
+}
+
 .rec-dot {
   width: 8px;
   height: 8px;

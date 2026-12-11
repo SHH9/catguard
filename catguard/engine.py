@@ -22,6 +22,7 @@ from .deterrent import DeterrentController, DeterrentState
 from .geometry import ANIMAL_LABELS, Detection, evaluate_zones, filter_living_detections
 from .recorder import ClipRecorder
 from .webhook import WebhookNotifier
+from .wifi import WiFiSignalMonitor
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ class CatGuardEngine:
             on_clip_saved=self._on_clip_saved,
         )
         self.webhook = WebhookNotifier()
+        self.wifi = WiFiSignalMonitor(refresh_interval_s=5.0)
         self.controller = DeterrentController()
         self.backend: VisionBackend = self._create_backend(
             mode=mode,
@@ -151,9 +153,10 @@ class CatGuardEngine:
         self._last_hiss_volume = 0.85
         self._last_hiss_ts = 0.0
         self._last_event_update_seq = 0
+        init_settings = self.config_store.get_settings()
         self._telemetry: dict[str, Any] = {
             "state": DeterrentState.IDLE.value,
-            "armed": True,
+            "armed": init_settings.armed,
             "fps": 0.0,
             "inference_ms": 0.0,
             "ambient_luma": 0.0,
@@ -161,6 +164,8 @@ class CatGuardEngine:
             "recording": False,
             "active_zone": None,
             "detections": [],
+            "camera_orientation": init_settings.camera_orientation,
+            "wifi": self.wifi.get_snapshot(),
             "hiss_seq": 0,
             "hiss_profile": "compressed_air",
             "hiss_volume": 0.85,
@@ -286,6 +291,13 @@ class CatGuardEngine:
                 self._frame_cond.wait(timeout=timeout)
             return self._latest_jpeg, self._frame_seq
 
+    def get_latest_jpeg_nowait(self, last_seq: int = -1) -> tuple[bytes | None, int]:
+        """Return (jpeg_bytes, seq) immediately if newer than `last_seq`, else (None, seq)."""
+        with self._jpeg_lock:
+            if self._frame_seq == last_seq or self._latest_jpeg is None:
+                return None, self._frame_seq
+            return self._latest_jpeg, self._frame_seq
+
     def _snapshot_telemetry_locked(self) -> dict[str, Any]:
         snap = dict(self._telemetry)
         snap["hiss_seq"] = self._last_hiss_seq
@@ -298,6 +310,13 @@ class CatGuardEngine:
         with self._telemetry_cond:
             return self._snapshot_telemetry_locked()
 
+    def get_telemetry_nowait(self, last_seq: int = -1) -> tuple[dict[str, Any] | None, int]:
+        """Return (telemetry, seq) immediately if newer than `last_seq`, else (None, seq)."""
+        with self._telemetry_cond:
+            if self._telemetry_seq == last_seq:
+                return None, self._telemetry_seq
+            return self._snapshot_telemetry_locked(), self._telemetry_seq
+
     def wait_telemetry(self, last_seq: int = -1, timeout: float = 0.25) -> tuple[dict[str, Any], int]:
         """Block until a newer telemetry snapshot is available or `timeout` expires."""
         with self._telemetry_cond:
@@ -305,11 +324,21 @@ class CatGuardEngine:
                 self._telemetry_cond.wait(timeout=timeout)
             return self._snapshot_telemetry_locked(), self._telemetry_seq
 
+    def notify_settings_changed(self) -> None:
+        """Immediately reflect settings changes (e.g. camera_orientation, armed) in telemetry."""
+        settings = self.config_store.get_settings()
+        with self._telemetry_cond:
+            self._telemetry["armed"] = settings.armed
+            self._telemetry["camera_orientation"] = settings.camera_orientation
+            self._telemetry_seq += 1
+            self._telemetry_cond.notify_all()
+
     def get_status(self) -> dict[str, Any]:
         settings = self.config_store.get_settings()
         return {
             "telemetry": self.get_telemetry(),
             "hardware": self.backend.info(),
+            "wifi": self.wifi.get_snapshot(),
             "audio": {
                 "backend": self.audio.backend_name,
                 "has_custom_sound": self.audio.has_custom_sound(),
@@ -383,12 +412,13 @@ class CatGuardEngine:
             matched_dets = {id(det) for det, _ in matches}
             matched_indices = {i for i, d in enumerate(visible_detections) if id(d) in matched_dets}
 
-            # Publish clean camera JPEG immediately (reuse hardware JPEG from llm-camera when unmodified)
+            # Publish compact camera JPEG immediately (reuse hardware JPEG when unmodified and <= 28 KB;
+            # re-encoding oversized JPEGs at Q=62 cuts 2.4 GHz ESP32-C6 Wi-Fi bandwidth by 3-4x!)
             jpeg_bytes: bytes | None = None
-            if pkt.raw_jpeg is not None and not frame_modified:
+            if pkt.raw_jpeg is not None and not frame_modified and len(pkt.raw_jpeg) <= 28_000:
                 jpeg_bytes = pkt.raw_jpeg
             else:
-                ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 62])
                 if ok:
                     jpeg_bytes = jpg.tobytes()
 
@@ -408,6 +438,7 @@ class CatGuardEngine:
             is_recording_now = self.recorder.is_recording or (
                 outcome.event_started and outcome.active_zone is not None and settings.record_clips
             )
+            wifi_snap = self.wifi.get_snapshot()
             with self._telemetry_cond:
                 self._telemetry = {
                     "state": outcome.state.value,
@@ -419,6 +450,8 @@ class CatGuardEngine:
                     "recording": is_recording_now,
                     "active_zone": outcome.active_zone.name if outcome.active_zone else None,
                     "detections": det_dicts,
+                    "camera_orientation": settings.camera_orientation,
+                    "wifi": wifi_snap,
                     "hiss_seq": self._last_hiss_seq,
                     "hiss_profile": self._last_hiss_profile,
                     "hiss_volume": self._last_hiss_volume,

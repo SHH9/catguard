@@ -73,11 +73,21 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     app = FastAPI(title="CatGuard Portal", version="1.0.0", lifespan=lifespan)
     app.state.engine = engine
 
+    @app.middleware("http")
+    async def no_cache_ui_assets(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return response
+
     # -- Static UI ------------------------------------------------------------------------
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(
+            STATIC_DIR / "index.html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -87,21 +97,23 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     async def video_stream(request: Request) -> StreamingResponse:
         async def frame_generator():
             seq = -1
-            loop = asyncio.get_running_loop()
             while True:
                 if await request.is_disconnected():
                     break
-                jpg, new_seq = await loop.run_in_executor(None, engine.get_latest_jpeg, seq, 0.5)
+                jpg, new_seq = engine.get_latest_jpeg_nowait(seq)
                 if jpg is None or new_seq == seq:
+                    await asyncio.sleep(0.025)
                     continue
                 seq = new_seq
-                yield (
+                header = (
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n"
-                    b"Cache-Control: no-cache\r\n\r\n"
-                    + jpg
+                    b"Content-Length: "
+                    + str(len(jpg)).encode("ascii")
                     + b"\r\n"
+                    b"Cache-Control: no-cache\r\n\r\n"
                 )
+                yield header + jpg + b"\r\n"
 
         return StreamingResponse(
             frame_generator(),
@@ -114,12 +126,28 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
     @app.websocket("/api/ws")
     async def ws_telemetry(ws: WebSocket) -> None:
         await ws.accept()
-        loop = asyncio.get_running_loop()
         seq = -1
+        last_sent = 0.0
         try:
+            # Send initial snapshot right away
+            snap, seq = engine.get_telemetry_nowait(-1)
+            if snap is None:
+                snap = engine.get_telemetry()
+            await ws.send_json(snap)
+            last_sent = asyncio.get_running_loop().time()
+
             while True:
-                snap, seq = await loop.run_in_executor(None, engine.wait_telemetry, seq, 0.25)
-                await ws.send_json(snap)
+                snap, new_seq = engine.get_telemetry_nowait(seq)
+                now = asyncio.get_running_loop().time()
+                if snap is not None and new_seq != seq:
+                    seq = new_seq
+                    await ws.send_json(snap)
+                    last_sent = now
+                elif now - last_sent >= 1.0:
+                    await ws.send_json(engine.get_telemetry())
+                    last_sent = now
+                else:
+                    await asyncio.sleep(0.04)
         except (WebSocketDisconnect, RuntimeError):
             pass
 
@@ -140,6 +168,7 @@ def create_app(engine: CatGuardEngine, manage_lifecycle: bool = True) -> FastAPI
             updated = engine.config_store.update_settings(updates)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        engine.notify_settings_changed()
         return updated.model_dump()
 
     # -- Zones CRUD -----------------------------------------------------------------------

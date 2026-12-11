@@ -663,6 +663,40 @@ def test_camera_orientation_transforms_and_api(tmp_path: Path) -> None:
         assert resp.status_code == 200
         assert resp.json()["camera_orientation"] == "180"
         assert engine.backend.get_orientation() == "180"
+        assert engine.get_telemetry()["camera_orientation"] == "180"
+
+        js_resp = client.get("/static/app.js")
+        assert js_resp.status_code == 200
+        assert "no-store" in js_resp.headers.get("cache-control", "")
+
+
+def test_wifi_signal_parsing() -> None:
+    from catguard.wifi import parse_iw_link, parse_proc_net_wireless, rssi_to_quality
+
+    proc_sample = (
+        "Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE\n"
+        " face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22\n"
+        " wlan0: 0000   52.  -58.  -256        0      0      0      0      0        0\n"
+    )
+    w = parse_proc_net_wireless(proc_sample)
+    assert w is not None
+    assert w["interface"] == "wlan0"
+    assert w["rssi_dbm"] == -58
+    assert w["quality_pct"] == 80
+    assert w["rating"] == "good"
+
+    iw_sample = (
+        "Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n"
+        "\tSSID: KitchenNet\n"
+        "\tsignal: -78 dBm\n"
+        "\ttx bitrate: 24.0 MBit/s\n"
+    )
+    iw = parse_iw_link(iw_sample)
+    assert iw is not None
+    assert iw["ssid"] == "KitchenNet"
+    assert iw["rssi_dbm"] == -78
+    assert iw["rating"] == "weak"
+    assert rssi_to_quality(-50) == (100, "excellent")
 
 
 

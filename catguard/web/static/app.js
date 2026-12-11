@@ -565,6 +565,29 @@
     $("tel-vision").textContent = t.night_mode ? `NIGHT (${Math.round(t.ambient_luma)})` : `DAY (${Math.round(t.ambient_luma)})`;
     $("tel-rec-wrap").hidden = !t.recording;
 
+    const wifiEl = $("tel-wifi");
+    if (wifiEl) {
+      const w = t.wifi || {};
+      if (w.connected && w.rssi_dbm != null) {
+        const pct = w.quality_pct != null ? ` (${w.quality_pct}%)` : "";
+        wifiEl.textContent = `${w.rssi_dbm} dBm${pct}`;
+        wifiEl.className = `mono wifi-${w.rating || "good"}`;
+        $("tel-wifi-wrap").title = [w.ssid, w.interface, w.tx_bitrate, w.rating].filter(Boolean).join(" · ");
+      } else {
+        wifiEl.textContent = "—";
+        wifiEl.className = "mono";
+      }
+    }
+
+    if (t.camera_orientation) {
+      const flipped = t.camera_orientation === "180";
+      const flipBtn = $("btn-flip-180");
+      if (flipBtn) {
+        flipBtn.classList.toggle("is-active", flipped);
+        flipBtn.textContent = flipped ? "Flip 180°: ON" : "Flip 180°";
+      }
+    }
+
     const badge = $("state-badge");
     badge.textContent = (t.state || "idle").toUpperCase();
     badge.className = `status-chip status-${t.state || "idle"}`;
@@ -846,9 +869,19 @@
         : wh.configured
           ? "Enabled (idle)"
           : "Enabled (no URL)";
+    const wifi = status.wifi || {};
+    const wifiSummary = wifi.connected && wifi.rssi_dbm != null
+      ? [
+          wifi.ssid,
+          `${wifi.rssi_dbm} dBm (${wifi.quality_pct ?? "?"}% · ${wifi.rating || "ok"})`,
+          wifi.tx_bitrate,
+          wifi.interface,
+        ].filter(Boolean).join(" · ")
+      : "Not detected (Ethernet or host VM)";
     const rows = [
       ["Backend", hw.backend || "—"],
       ["Platform", hw.hardware || "—"],
+      ["Wi-Fi Signal", wifiSummary],
       ["Camera / Source", hw.device || hw.source || "Simulated SC850SL"],
       ["Detector Engine", hw.detector_engine || "—"],
       ["AI Model", hw.model || "Simulated YOLO11n-npu1"],
@@ -920,16 +953,22 @@
       showToast(state.editVertices ? "Drag any polygon corner to adjust" : "Finished editing vertices");
     });
     $("btn-flip-180").addEventListener("click", async () => {
-      const current = state.settings?.camera_orientation || $("set-camera-orientation").value || "none";
+      const current = state.telemetry?.camera_orientation || state.settings?.camera_orientation || "none";
       const next = current === "180" ? "none" : "180";
-      const updated = await api("/api/settings", {
-        method: "PATCH",
-        body: JSON.stringify({ camera_orientation: next }),
-      });
-      state.settings = updated;
-      $("set-camera-orientation").value = updated.camera_orientation;
-      $("btn-flip-180").classList.toggle("is-active", updated.camera_orientation === "180");
-      showToast(next === "180" ? "Camera rotated 180°" : "Camera restored to 0°");
+      try {
+        const updated = await api("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ camera_orientation: next }),
+        });
+        state.settings = updated;
+        $("set-camera-orientation").value = updated.camera_orientation;
+        const flipped = updated.camera_orientation === "180";
+        $("btn-flip-180").classList.toggle("is-active", flipped);
+        $("btn-flip-180").textContent = flipped ? "Flip 180°: ON" : "Flip 180°";
+        showToast(flipped ? "Camera rotated 180°" : "Camera restored to 0°");
+      } catch (err) {
+        showToast(`Flip failed: ${err.message}`);
+      }
     });
 
     // Reports controls
