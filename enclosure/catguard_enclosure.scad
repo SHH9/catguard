@@ -515,59 +515,107 @@ module part_body() {
 }
 
 // ============================================================================
-// PART 2: Tool-Free Slide-In Dovetail Back Cover (`02_back_cover.stl`)
-// Slides smoothly DOWN into rear channels, clicks shut, and gently clamps
-// the SC850SL, Honkyob H002, and LLM630 internally — ZERO screws!
+// PART 2: Press-In Snap-Fit Back Cover (`02_back_cover.stl` — Rev 3)
+// Designed to press straight into the existing printed body's rear rabbet
+// (86.6 mm wide x 2.7 mm deep) with ZERO body reprint and ZERO screws:
+//   - 4x compliant inner side friction flanges + top/side detent notches that
+//     click over the body's existing side latch bumps (Z = 76.5 mm)
+//   - Bottom floor straddle guide + outer bumper lip (cleanly between stand
+//     cleats) so the lower edge seats flush even without a bottom body groove
+//   - Photo-verified LLM630 hold-down arms resting over the USB-OTG metal roof
+//     + rear-left corner peg (X=-39.6..-34.0) and over the RJ45 metal shield
+//     (X=+25.0..+39.0), completely clear of Grove headers, CAM ribbon & buttons
+//   - Open RJ45 Ethernet cutout + accurately aligned microSD slot + rear vents
 // Prints FLAT on outer back face (Z=0) with ZERO supports!
 // ============================================================================
 module part_back_cover() {
-    cov_w = CAV_X + 3.3;            // Fits inside CAV_X + 4.0 dovetail channels (0.35 mm/side)
-    cov_h = BODY_H - WALL_TB - 0.3; // Slides cleanly down to bottom floor (Z = WALL_TB)
+    // Coordinate mapping into Body Frame (via translate([0, BODY_D, WALL_TB]) rotate([90,0,0])):
+    //   X_body = x_c   (-X = USB-C side, +X = RJ45/SMA side)
+    //   Y_body = BODY_D - z_c   (z_c = 0 is flush rear face; +z_c points INWARD)
+    //   Z_body = WALL_TB + y_c  (y_c = 0 sits right on top of the 2.8 mm bottom floor)
+    cov_w = CAV_X + 2.8;            // 85.4 mm (0.6 mm smooth clearance/side inside 86.6 mm rabbet!)
+    cov_h = BODY_H - WALL_TB - 0.5; // 85.2 mm (Z_body = 3.0 .. 88.2 mm)
+    plate_t = 2.4;                  // Sits flush inside 2.7 mm deep rear rabbet
 
-    // Built 100% flat on Z=0 (outer back face down on build plate, +Z points inward!)
     difference() {
         union() {
-            // Main flat backplate
-            translate([0, cov_h/2, 0])
-                rbox(cov_w, cov_h, BACK_T - 0.2, r=1.2);
+            // 1. Main flat vented rear plate (sits cleanly inside top & side rabbets)
+            translate([0, 0.2 + cov_h/2, 0])
+                rbox(cov_w, cov_h, plate_t, r=1.4);
 
-            // Deep, rigid internal hold-down fingers that lock the rear edge of the LLM630 PCB
-            // flat onto its rails (left finger sits at X=-40.3..-34.8 clearing the speaker cord
-            // notch at X=-34.5..-25.5; right finger sits at X=+10.5..+17.5 clearing CAM & RJ45!).
-            for (tab = [[-40.3, 5.5], [10.5, 7.0]]) {
-                translate([tab[0], (PCB_Z0 + PCB_T) - WALL_TB + 0.2, BACK_T - 0.3])
-                    cube([tab[1], 3.4, 6.8]);
+            // 2. Top-roof inner alignment & friction tab (slips cleanly under 85.7 mm ceiling,
+            //    clear of top chimney vents at Y<=64.5 since z_c<=8.0 -> Y_body>=64.0!)
+            for (tx = [-22.0, 22.0]) {
+                translate([tx, (BODY_H - WALL_TB - 1.1) - WALL_TB, plate_t - 0.2])
+                    rbox(12.0, 1.8, 5.4, r=0.5);
             }
+
+            // 3. Bottom inner floor registration tab (rests on white floor under LLM630,
+            //    X=-25..-7 clears both rails, microSD, RJ45, and USB-C!)
+            translate([-16.0, 1.3, plate_t - 0.2])
+                rbox(18.0, 2.2, 5.4, r=0.6);
+
+            // 4. 4x Compliant inner snap/friction flanges along left & right inner walls
+            //    (body cavity walls at X=+/-41.3, solid above Z_body=27.7 -> y_c>=25)
+            for (sx = [-1, 1]) {
+                for (fy = [42.0, 71.0]) {
+                    // Main vertical flange beam (outer face at +/-40.95 -> 0.35 mm slip clearance)
+                    translate([sx * (CAV_X/2 - 1.25), fy, plate_t - 0.2])
+                        rbox(1.8, 15.0, 6.6, r=0.5);
+                    // Subtle rounded friction bead near inner tip for a snug click-in hold
+                    translate([sx * (CAV_X/2 - 0.35), fy, plate_t + 4.2])
+                        rotate([90, 0, 0])
+                            cylinder(d=0.9, h=11.0, center=true, $fn=16);
+                }
+            }
+
+            // 5. LLM630 USB-Side Anti-Lever Hold-Down Arm (X = -39.6 .. -34.0)
+            //    - Upper shelf sits 0.4 mm above silver USB-OTG metal roof (Z_body = 14.4..17.4)
+            //      blocking the USB-C end from ever lifting under power cable weight!
+            //    - Lower rear step presses right over rear-left gold mounting corner (X=-39.6..-36.4,
+            //      Z_body = 11.3..14.6, Y_body = 65.4..70.0), clear of button & USB-C shell!
+            translate([-39.6, (14.4 - WALL_TB), plate_t - 0.2])
+                cube([5.6, 3.0, 10.6]);
+            translate([-39.6, (11.3 - WALL_TB), plate_t - 0.2])
+                cube([3.2, 3.3, 4.6]);
+
+            // 6. LLM630 RJ45-Side Hold-Down Pad (X = +25.0 .. +39.0)
+            //    Rests cleanly 0.4 mm above the flat metal RJ45 shield (Z_body = 20.1..23.1),
+            //    100% clear of the red/blue Grove headers (X=+17..+23.5) and SMA antenna!
+            translate([25.0, (20.1 - WALL_TB), plate_t - 0.2])
+                cube([14.0, 3.0, 7.6]);
         }
 
-        // Ergonomic top thumb-pull notch (hook a fingertip to slide cover up & open!)
-        translate([0, cov_h + 1.5, -0.5])
-            cylinder(d=14.0, h=BACK_T + 1.5);
+        // Ergonomic top thumb-pull notch (pop cover open in 1 second with a fingertip)
+        translate([0, cov_h + 1.6, -0.5])
+            cylinder(d=14.0, h=plate_t + 2.0);
 
-        // Dedicated Honkyob H002 USB cord rear exit notch (bottom-left of back cover!)
-        // Routes the speaker wire straight back to the stand cord-wrap cleats & USB-OTG!
-        translate([-30.0, 5.5, -0.5])
-            rbox(9.0, 12.0, BACK_T + 1.5, r=3.5);
+        // Side detent dimples matching the existing body's side latch bumps (Z_body = BODY_H - 12.0)
+        for (sx = [-1, 1]) {
+            translate([sx * (cov_w/2 + 0.1), (BODY_H - 12.0) - WALL_TB, plate_t/2])
+                rotate([90, 0, 0])
+                    cylinder(d=2.4, h=3.2, center=true, $fn=16);
+        }
 
-        // microSD card access slot (X = +3 .. +21, Z_body = 6.2 .. 9.6)
-        translate([12.0, (PCB_Z0 - 1.2) - WALL_TB, -0.5])
-            rbox(18.5, 4.2, BACK_T + 1.5, r=1.0);
+        // Open RJ45 Ethernet port window (X = +24.0 .. +41.0, Z_body = 6.0 .. 19.8)
+        // Guarantees zero interference with the yellow RJ45 jack & allows rear Ethernet plug-in!
+        translate([32.5, (12.9 - WALL_TB), -0.5])
+            rbox(17.0, 13.8, plate_t + 2.0, r=1.4);
 
-        // Generous rear chimney ventilation slots (upper & middle rear wall)
+        // Photo-verified microSD card access slot (under white DSI connector: X = -2.5 .. +12.0)
+        translate([4.75, (8.3 - WALL_TB), -0.5])
+            rbox(14.5, 4.0, plate_t + 2.0, r=1.0);
+
+        // Generous rear chimney ventilation slots (keeps AX630C cool!)
         for (vx = [-28, -20, -12, -4, 4, 12, 20, 28]) {
-            translate([vx, 52.0, -0.5])
-                rbox(4.2, 44.0, BACK_T + 1.5, r=1.6);
+            translate([vx, 54.0, -0.5])
+                rbox(4.6, 46.0, plate_t + 2.0, r=1.8);
         }
-        // Lower rear air intake slots (above microSD / LLM630)
-        for (vx = [-18, -8, 22, 30]) {
-            translate([vx, 18.0, -0.5])
-                rbox(4.2, 14.0, BACK_T + 1.5, r=1.6);
+        // Lower intake vent slots right above the LLM630 board (clear of hold-down arms & RJ45)
+        for (vx = [-24, -14, -4, 6, 16]) {
+            translate([vx, 22.0, -0.5])
+                rbox(4.6, 10.0, plate_t + 2.0, r=1.6);
         }
-
-        // Matching detent dimple near top to click over body's latch ridge
-        translate([0, cov_h - 6.5, BACK_T - 0.5])
-            rotate([0, 90, 0])
-                cylinder(d=1.6, h=16.0, center=true);
     }
 }
 
