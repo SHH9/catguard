@@ -235,12 +235,23 @@ class CatGuardEngine:
             self._frame_cond.notify_all()
         with self._telemetry_cond:
             self._telemetry_cond.notify_all()
-        self.recorder.force_finalize()
-        self.audio.stop()
-        self.webhook.stop()
         if self._thread:
             self._thread.join(timeout=4.0)
             self._thread = None
+        if self._active_event_id is not None:
+            now_mono = time.monotonic()
+            now_wall = time.time()
+            outcome = self.controller._abort_if_deterring(now_mono, now_wall, DeterrentState.IDLE)
+            if outcome.event_ended:
+                self._complete_active_event(
+                    outcome,
+                    self.config_store.get_settings(),
+                    night_mode=bool(self._telemetry.get("night_mode", False)),
+                    sync_webhook=True,
+                )
+        self.recorder.force_finalize()
+        self.audio.stop()
+        self.webhook.stop()
         self.backend.stop()
 
     def _on_audio_played(self, profile: str, volume: float) -> None:
@@ -360,10 +371,92 @@ class CatGuardEngine:
             "is_demo": isinstance(self.backend, DemoBackend),
         }
 
+    def _complete_active_event(
+        self,
+        outcome: Any,
+        settings: Any,
+        *,
+        night_mode: bool,
+        sync_webhook: bool = False,
+    ) -> None:
+        if self._active_event_id is None:
+            return
+        ended_event_id = self._active_event_id
+        zone_id = self._active_zone_id
+        zone_name = self._active_zone_name
+        self.db.finish_event(
+            ended_event_id,
+            ended_at=outcome.event_ended_wall,
+            duration_s=outcome.duration_s,
+            max_confidence=outcome.max_confidence,
+            hiss_bursts=outcome.hiss_bursts,
+            deterred=outcome.deterred,
+        )
+        self.recorder.mark_event_ended(post_roll_s=settings.post_roll_s)
+        logger.info(
+            "Event #%s cleared (zone=%s, duration=%.1fs, deterred=%s, webhook_on_clear=%s)",
+            ended_event_id,
+            zone_name,
+            outcome.duration_s,
+            outcome.deterred,
+            bool(settings.webhook_enabled and settings.webhook_on_clear and settings.webhook_url.strip()),
+        )
+        if settings.webhook_enabled and settings.webhook_on_clear and settings.webhook_url.strip():
+            payload = {
+                "event": "cat_cleared",
+                "event_id": ended_event_id,
+                "zone_id": zone_id,
+                "zone_name": zone_name,
+                "duration_s": round(outcome.duration_s, 2),
+                "confidence": round(outcome.max_confidence, 3),
+                "hiss_bursts": outcome.hiss_bursts,
+                "deterred": outcome.deterred,
+                "night_mode": night_mode,
+            }
+            if sync_webhook:
+                try:
+                    self.webhook.send_sync(
+                        settings.webhook_url,
+                        payload,
+                        bearer_token=settings.webhook_bearer_token,
+                    )
+                except Exception as exc:
+                    logger.warning("Shutdown cat_cleared webhook failed: %s", exc)
+            else:
+                self.webhook.send_async(
+                    settings.webhook_url,
+                    payload,
+                    bearer_token=settings.webhook_bearer_token,
+                )
+        self._active_event_id = None
+        self._active_zone_id = None
+        self._active_zone_name = None
+        with self._telemetry_cond:
+            self._telemetry["state"] = outcome.state.value
+            self._telemetry["active_zone"] = None
+            self._last_event_update_seq += 1
+            self._telemetry_seq += 1
+            self._telemetry_cond.notify_all()
+
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             pkt: FramePacket | None = self.backend.read()
             if pkt is None:
+                # Even if camera stalls/reconnects mid-event, let leave_grace_s expire and emit cat_cleared
+                if self.controller.state == DeterrentState.DETERRING and self._active_event_id is not None:
+                    settings = self.config_store.get_settings()
+                    outcome = self.controller.step(
+                        [],
+                        settings,
+                        now_mono=time.monotonic(),
+                        now_wall=time.time(),
+                    )
+                    if outcome.event_ended:
+                        self._complete_active_event(
+                            outcome,
+                            settings,
+                            night_mode=bool(self._telemetry.get("night_mode", False)),
+                        )
                 continue
 
             now_mono = time.monotonic()
@@ -504,6 +597,13 @@ class CatGuardEngine:
                         max_clip_s=settings.max_clip_s,
                         thumb_frame=clip_frame if clip_frame is not None else frame,
                     )
+                logger.info(
+                    "Event #%s started (zone=%s, conf=%.2f, webhook=%s)",
+                    self._active_event_id,
+                    outcome.active_zone.name,
+                    outcome.max_confidence,
+                    bool(settings.webhook_enabled and settings.webhook_url.strip()),
+                )
                 if settings.webhook_enabled and settings.webhook_url.strip():
                     self.webhook.send_async(
                         settings.webhook_url,
@@ -520,39 +620,7 @@ class CatGuardEngine:
                     )
 
             if outcome.event_ended and self._active_event_id is not None:
-                ended_event_id = self._active_event_id
-                self.db.finish_event(
-                    ended_event_id,
-                    ended_at=outcome.event_ended_wall,
-                    duration_s=outcome.duration_s,
-                    max_confidence=outcome.max_confidence,
-                    hiss_bursts=outcome.hiss_bursts,
-                    deterred=outcome.deterred,
-                )
-                self.recorder.mark_event_ended(post_roll_s=settings.post_roll_s)
-                if settings.webhook_enabled and settings.webhook_on_clear and settings.webhook_url.strip():
-                    self.webhook.send_async(
-                        settings.webhook_url,
-                        {
-                            "event": "cat_cleared",
-                            "event_id": ended_event_id,
-                            "zone_id": self._active_zone_id,
-                            "zone_name": self._active_zone_name,
-                            "duration_s": round(outcome.duration_s, 2),
-                            "confidence": round(outcome.max_confidence, 3),
-                            "hiss_bursts": outcome.hiss_bursts,
-                            "deterred": outcome.deterred,
-                            "night_mode": pkt.night_mode,
-                        },
-                        bearer_token=settings.webhook_bearer_token,
-                    )
-                self._active_event_id = None
-                self._active_zone_id = None
-                self._active_zone_name = None
-                with self._telemetry_cond:
-                    self._last_event_update_seq += 1
-                    self._telemetry_seq += 1
-                    self._telemetry_cond.notify_all()
+                self._complete_active_event(outcome, settings, night_mode=pkt.night_mode)
 
             if clip_frame is not None:
                 self.recorder.push_frame(

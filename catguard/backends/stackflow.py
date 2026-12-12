@@ -302,7 +302,8 @@ class StackFlowBackend(VisionBackend):
             self._thread = None
 
     def read(self) -> FramePacket | None:
-        self._frame_ready.wait(timeout=0.15)
+        if not self._frame_ready.wait(timeout=0.15):
+            return None
         with self._frame_lock:
             self._frame_ready.clear()
             return self._latest_packet

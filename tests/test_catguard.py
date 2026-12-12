@@ -712,4 +712,130 @@ def test_thermal_guard_inference_pacing() -> None:
     assert compute_inference_interval(92.0, active_detection=True) == 0.80
 
 
+def test_stackflow_read_no_stale_replay_and_cat_cleared_on_stall(tmp_path: Path) -> None:
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from catguard.backends.base import FramePacket, VisionBackend
+    from catguard.backends.stackflow import StackFlowBackend
+
+    # 1) StackFlowBackend.read() must return None on timeout rather than replaying stale detections
+    sf = StackFlowBackend()
+    sf._latest_packet = FramePacket(
+        frame=np.zeros((60, 80, 3), dtype=np.uint8),
+        detections=[Detection("cat", 0.9, 0.3, 0.5, 0.5, 0.7)],
+    )
+    assert sf.read() is None
+
+    # 2) Even if camera stops producing frames right after cat_detected, cat_cleared must still fire!
+    events_received: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            events_received.append(body.get("event", ""))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, _fmt: str, *_args) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    class _StallingCatBackend(VisionBackend):
+        name = "stackflow"
+
+        def __init__(self) -> None:
+            self._count = 0
+
+        def start(self) -> None:
+            return
+
+        def stop(self) -> None:
+            return
+
+        def read(self) -> FramePacket | None:
+            if self._count < 2:
+                self._count += 1
+                return FramePacket(
+                    frame=np.zeros((180, 320, 3), dtype=np.uint8),
+                    detections=[Detection("cat", 0.92, 0.35, 0.45, 0.55, 0.70)],
+                    timestamp=time.time(),
+                )
+            # Simulate camera stall / StackFlow TCP disconnect mid-event
+            time.sleep(0.05)
+            return None
+
+    engine = CatGuardEngine(data_dir=tmp_path / "data", mode="demo")
+    engine.backend = _StallingCatBackend()
+    engine.config_store.update_settings(
+        {
+            "confirm_frames": 2,
+            "leave_grace_s": 0.25,
+            "record_clips": False,
+            "webhook_enabled": True,
+            "webhook_on_clear": True,
+            "webhook_url": f"http://127.0.0.1:{port}/hook",
+        }
+    )
+    engine.start()
+    try:
+        deadline = time.monotonic() + 4.0
+        while len(events_received) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert events_received == ["cat_detected", "cat_cleared"], f"Got {events_received}"
+    finally:
+        engine.stop()
+        server.shutdown()
+        server.server_close()
+
+
+def test_webhook_retries_on_transient_failure() -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from catguard.webhook import WebhookNotifier
+
+    attempts = {"n": 0}
+
+    class FlakyHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                self.send_response(503)
+                self.end_headers()
+                self.wfile.write(b"busy")
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, _fmt: str, *_args) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), FlakyHandler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+    notifier = WebhookNotifier(timeout_s=2.0)
+    try:
+        notifier.send_async(f"http://127.0.0.1:{port}/hook", {"event": "cat_cleared"})
+        deadline = time.monotonic() + 5.0
+        while (notifier.last_status() is None or not notifier.last_status()["ok"]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert attempts["n"] == 2
+        st = notifier.last_status()
+        assert st is not None and st["ok"] is True and st["event"] == "cat_cleared"
+    finally:
+        notifier.stop()
+        server.shutdown()
+        server.server_close()
+
+
 

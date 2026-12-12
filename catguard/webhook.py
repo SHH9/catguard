@@ -66,7 +66,7 @@ class WebhookNotifier:
         cleaned = _validate_url(url)
         body = dict(payload)
         body.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
-        return self._dispatch(cleaned, body, bearer_token.strip())
+        return self._dispatch(cleaned, body, bearer_token.strip(), max_attempts=1)
 
     def _run_worker(self) -> None:
         while not self._stop_event.is_set():
@@ -78,12 +78,18 @@ class WebhookNotifier:
                 break
             url, payload, token = item
             try:
-                self._dispatch(url, payload, token)
+                self._dispatch(url, payload, token, max_attempts=3)
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("Unexpected webhook worker error: %s", exc)
 
-    def _dispatch(self, url: str, payload: dict[str, Any], bearer_token: str) -> dict[str, Any]:
-        t0 = time.monotonic()
+    def _dispatch(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        bearer_token: str,
+        *,
+        max_attempts: int = 1,
+    ) -> dict[str, Any]:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
@@ -92,43 +98,80 @@ class WebhookNotifier:
         if bearer_token:
             headers["Authorization"] = f"Bearer {bearer_token}"
 
-        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        result: dict[str, Any]
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                code = int(getattr(resp, "status", 200))
+        result: dict[str, Any] = {
+            "ok": False,
+            "status_code": None,
+            "latency_ms": 0.0,
+            "event": payload.get("event"),
+            "error": "not attempted",
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        for attempt in range(1, max(1, max_attempts) + 1):
+            t0 = time.monotonic()
+            req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+            retryable = False
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                    code = int(getattr(resp, "status", 200))
+                    latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                    ok = 200 <= code < 300
+                    result = {
+                        "ok": ok,
+                        "status_code": code,
+                        "latency_ms": latency_ms,
+                        "event": payload.get("event"),
+                        "error": None if ok else f"HTTP {code}",
+                        "at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    logger.info("Webhook %s -> HTTP %d (%.1f ms)", payload.get("event"), code, latency_ms)
+                    if ok:
+                        break
+                    retryable = code >= 500
+            except urllib.error.HTTPError as exc:
                 latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                code = int(exc.code)
                 result = {
-                    "ok": 200 <= code < 300,
+                    "ok": False,
                     "status_code": code,
                     "latency_ms": latency_ms,
                     "event": payload.get("event"),
-                    "error": None,
+                    "error": f"HTTP {code}: {exc.reason}",
                     "at": datetime.now(timezone.utc).isoformat(),
                 }
-                logger.info("Webhook %s -> HTTP %d (%.1f ms)", payload.get("event"), code, latency_ms)
-        except urllib.error.HTTPError as exc:
-            latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
-            result = {
-                "ok": False,
-                "status_code": int(exc.code),
-                "latency_ms": latency_ms,
-                "event": payload.get("event"),
-                "error": f"HTTP {exc.code}: {exc.reason}",
-                "at": datetime.now(timezone.utc).isoformat(),
-            }
-            logger.warning("Webhook %s failed: HTTP %d %s", payload.get("event"), exc.code, exc.reason)
-        except Exception as exc:
-            latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
-            result = {
-                "ok": False,
-                "status_code": None,
-                "latency_ms": latency_ms,
-                "event": payload.get("event"),
-                "error": str(exc),
-                "at": datetime.now(timezone.utc).isoformat(),
-            }
-            logger.warning("Webhook %s failed: %s", payload.get("event"), exc)
+                retryable = code >= 500
+                logger.warning(
+                    "Webhook %s failed (attempt %d/%d): HTTP %d %s",
+                    payload.get("event"),
+                    attempt,
+                    max_attempts,
+                    code,
+                    exc.reason,
+                )
+            except Exception as exc:
+                latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                result = {
+                    "ok": False,
+                    "status_code": None,
+                    "latency_ms": latency_ms,
+                    "event": payload.get("event"),
+                    "error": str(exc),
+                    "at": datetime.now(timezone.utc).isoformat(),
+                }
+                retryable = True
+                logger.warning(
+                    "Webhook %s failed (attempt %d/%d): %s",
+                    payload.get("event"),
+                    attempt,
+                    max_attempts,
+                    exc,
+                )
+
+            if retryable and attempt < max_attempts and not self._stop_event.is_set():
+                backoff = 1.0 if attempt == 1 else 2.5
+                self._stop_event.wait(timeout=backoff)
+            else:
+                break
 
         with self._status_lock:
             self._last_result = result
